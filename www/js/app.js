@@ -25,6 +25,7 @@ const NAV = [
 let route = 'dashboard', param = null, cleanup = null;
 export function go(r, p = null) { route = r; param = p; try { location.hash = p ? `${r}/${p}` : r; } catch (e) {} draw(); }
 window.cfGo = go;
+window.addEventListener('hashchange', () => { const [r, p] = (location.hash || '').slice(1).split('/'); if (r && (r !== route || (p || null) !== param)) { route = r; param = p || null; draw(); } });
 
 function drawNav() {
   document.getElementById('nav').innerHTML = NAV.map(([g, items]) => `${g ? `<div class="nav-group">${g}</div>` : ''}${items.map(([r, i, l]) => `<a href="#${r}" data-r="${r}" class="${route === r || (route === 'designer' && r === 'templates') ? 'active' : ''}">${ic(i)}<span>${l}</span></a>`).join('')}`).join('');

@@ -11,11 +11,22 @@ function loadTesseract() {
   return tessPromise;
 }
 
+// Paper colour: a high-median sample along a row (ignores ink, borders and white boxes).
+function paperColor(g, w, y) {
+  const px = [];
+  for (let i = 1; i < 60; i++) { const d = g.getImageData(Math.round((w * i) / 60), Math.max(0, Math.round(y)), 1, 1).data; px.push([d[0], d[1], d[2], d[0] + d[1] + d[2]]); }
+  px.sort((a, b) => a[3] - b[3]); const m = px[Math.floor(px.length * 0.6)]; // paper dominates the row; skip ink & white boxes
+  return `rgb(${m[0]},${m[1]},${m[2]})`;
+}
+function edgeColor(img) {
+  try { const c = document.createElement('canvas'); c.width = 8; c.height = 8; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 8, 8); const d = g.getImageData(0, 0, 1, 1).data; return `rgb(${d[0]},${d[1]},${d[2]})`; } catch (e) { return '#fff'; }
+}
+
 export function renderScan(v) {
   const st = { src: null, img: null, rot: 0, fine: 0, crop: null, bright: 0, contrast: 0, fade: 0, gray: false, maskMicr: true, mode: 'background', format: 'biz-voucher', name: 'Scanned check', found: null, out: null };
   v.innerHTML = header('Scan a check into a template', 'Upload a scan or photo of a check. CheckForge crops it, cleans it up and finds the fields, so you can print on blank stock or line up pre-printed checks.') + `
   <div class="steps" id="sSteps">${['Upload', 'Crop & clean', 'Detect fields', 'Create template'].map((s, i) => `<span class="step" data-s="${i}">${i + 1}. ${s}</span>`).join('')}</div>
-  <div class="split" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)">
+  <div class="split scan-split">
     <div class="stack"><div class="scan-canvas-wrap" id="sWrap" style="min-height:260px;align-items:center">
       <div class="empty" id="sEmpty">${ic('scan-line')}<div style="margin-top:8px">Scan at 300 dpi or take a straight-on photo on a dark, plain surface.</div>
         <div class="hstack" style="justify-content:center;margin-top:14px"><label class="btn primary">${ic('upload')} Upload scan<input type="file" accept="image/*" hidden id="sFile"></label><label class="btn">${ic('camera')} Take photo<input type="file" accept="image/*" capture="environment" hidden id="sCam"></label></div></div>
@@ -30,7 +41,8 @@ export function renderScan(v) {
       <div class="row2"><label class="field"><span>Trim top %</span><input type="range" min="0" max="40" step="0.25" id="cT" value="0"></label><label class="field"><span>Trim bottom %</span><input type="range" min="0" max="40" step="0.25" id="cB" value="0"></label></div>
       <div class="row2"><label class="field"><span>Brightness</span><input type="range" min="-60" max="60" id="sBr" value="0"></label><label class="field"><span>Contrast</span><input type="range" min="-60" max="60" id="sCo" value="0"></label></div>
       <label class="field"><span>Fade toward white (lighter background print)</span><input type="range" min="0" max="80" id="sFa" value="0"></label>
-      <div class="hstack"><label class="check-inline"><input type="checkbox" id="sGr"> Grayscale</label><label class="check-inline"><input type="checkbox" id="sMi" checked> Blank out old MICR band</label></div>
+      <div class="hstack"><label class="check-inline"><input type="checkbox" id="sGr"> Grayscale</label><label class="check-inline"><input type="checkbox" id="sMi" checked> Blank out old MICR band</label><label class="check-inline"><input type="checkbox" id="sEr"> Erase old fill-ins (payee, amount, date…)</label></div>
+      <p class="hint" style="margin:0">Best results: a blank or voided check. If it's already filled in, tick "Erase old fill-ins" after detecting fields.</p>
       <h3 style="margin-top:6px">Template</h3>
       <label class="field"><span>Name</span><input class="input" id="sName" value="Scanned check"></label>
       <label class="field"><span>Check size</span><select class="input" id="sFmt">${Object.entries(FORMATS).filter(([k]) => k !== 'custom').map(([k, f]) => opt(k, `${f.label} (${f.w}" × ${f.h}")`, st.format)).join('')}</select></label>
@@ -43,13 +55,22 @@ export function renderScan(v) {
   const setStep = (n) => v.querySelectorAll('.step').forEach((s) => { const i = +s.dataset.s; s.className = 'step' + (i < n ? ' done' : i === n ? ' on' : ''); });
   setStep(0);
 
-  const rotated = () => {
-    const img = st.img; const ang = (st.rot + st.fine) * Math.PI / 180;
+  const rotated = (img = st.img, deg = st.rot + st.fine) => {
+    const ang = deg * Math.PI / 180;
     const sw = img.width, sh = img.height; const c = Math.abs(Math.cos(ang)), s = Math.abs(Math.sin(ang));
     const W = Math.round(sw * c + sh * s), H = Math.round(sw * s + sh * c);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
-    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.translate(W / 2, H / 2); g.rotate(ang); g.drawImage(img, -sw / 2, -sh / 2); return cv;
+    g.fillStyle = edgeColor(img); g.fillRect(0, 0, W, H); g.translate(W / 2, H / 2); g.rotate(ang); g.drawImage(img, -sw / 2, -sh / 2); return cv;
   };
+  // Try small angles and keep the one with the tightest check outline.
+  const autoStraighten = () => {
+    const k = 360 / Math.max(st.img.width, st.img.height); const sm = document.createElement('canvas');
+    sm.width = Math.round(st.img.width * k); sm.height = Math.round(st.img.height * k); sm.getContext('2d').drawImage(st.img, 0, 0, sm.width, sm.height);
+    let best = { a: 0, area: Infinity };
+    for (let a = -8; a <= 8; a += 0.5) { const b = autoCropBox(rotated(sm, st.rot + a)); if (b && b.w * b.h < best.area) best = { a, area: b.w * b.h }; }
+    st.fine = best.a; v.querySelector('#sFine').value = best.a;
+  };
+  const recrop = () => { st.crop = autoCropBox(rotated()); ['cL', 'cR', 'cT', 'cB'].forEach((id) => (v.querySelector('#' + id).value = 0)); return st.crop; };
   const trims = () => ['cL', 'cR', 'cT', 'cB'].map((id) => +v.querySelector('#' + id).value / 100);
   const process = () => {
     if (!st.img) return;
@@ -64,8 +85,7 @@ export function renderScan(v) {
     if (st.fade) { g.fillStyle = `rgba(255,255,255,${st.fade / 100})`; g.fillRect(0, 0, outW, outH); }
     if (st.maskMicr) {
       const bandH = outH * (0.625 / f.h);
-      const sample = g.getImageData(Math.round(outW * 0.02), Math.round(outH - bandH - 6), 1, 1).data;
-      g.fillStyle = `rgb(${sample[0]},${sample[1]},${sample[2]})`; g.fillRect(0, outH - bandH, outW, bandH);
+      g.fillStyle = paperColor(g, outW, outH - bandH - 8); g.fillRect(0, outH - bandH, outW, bandH);
     }
     out.style.display = ''; v.querySelector('#sEmpty').style.display = 'none';
   };
@@ -73,14 +93,14 @@ export function renderScan(v) {
     if (!file) return;
     st.src = await readFileAsDataURL(file); st.img = await loadImage(st.src); st.rot = 0; st.fine = 0; st.found = null;
     v.querySelector('#sCtl').style.cssText = ''; setStep(1);
-    st.crop = autoCropBox(rotated()); if (!st.crop) toast('Could not find the check edges — trim with the sliders');
+    autoStraighten(); if (!recrop()) toast('Could not find the check edges — trim with the sliders');
     process(); renderFound();
   };
   ['#sFile', '#sCam', '#sFile2'].forEach((s) => (v.querySelector(s).onchange = (e) => load(e.target.files[0])));
-  v.querySelector('#sAuto').onclick = () => { st.crop = autoCropBox(rotated()); ['cL', 'cR', 'cT', 'cB'].forEach((id) => (v.querySelector('#' + id).value = 0)); toast(st.crop ? 'Check edges found' : 'No clear edges found'); process(); };
-  v.querySelector('#sRotL').onclick = () => { st.rot -= 90; st.crop = autoCropBox(rotated()); process(); };
-  v.querySelector('#sRotR').onclick = () => { st.rot += 90; st.crop = autoCropBox(rotated()); process(); };
-  v.querySelector('#sFine').oninput = (e) => { st.fine = +e.target.value; process(); };
+  v.querySelector('#sAuto').onclick = () => { autoStraighten(); toast(recrop() ? `Straightened ${st.fine}° and cropped to the check edges` : 'No clear edges found'); process(); };
+  v.querySelector('#sRotL').onclick = () => { st.rot -= 90; recrop(); process(); };
+  v.querySelector('#sRotR').onclick = () => { st.rot += 90; recrop(); process(); };
+  let fineT; v.querySelector('#sFine').oninput = (e) => { st.fine = +e.target.value; process(); clearTimeout(fineT); fineT = setTimeout(() => { recrop(); process(); }, 250); };
   ['cL', 'cR', 'cT', 'cB'].forEach((id) => (v.querySelector('#' + id).oninput = process));
   v.querySelector('#sBr').oninput = (e) => { st.bright = +e.target.value; process(); };
   v.querySelector('#sCo').oninput = (e) => { st.contrast = +e.target.value; process(); };
@@ -115,7 +135,8 @@ export function renderScan(v) {
       const find = (...keys) => words.find((w) => keys.some((key) => w.t === key || w.t.startsWith(key)));
       const found = { wordCount: words.length };
       const order = find('ORDER'), pay = find('PAY'), date = find('DATE'), dollar = words.find((w) => w.raw.includes('$')), dollars = find('DOLLARS', 'DOLLAR'), memo = find('MEMO', 'FOR'), sig = find('AUTHORIZED', 'SIGNATURE', 'SIGNATURES');
-      if (order || pay) { const w = order || pay; found.payee = { x: w.x1 + 0.12, y: (w.y + w.y1) / 2 - 0.12 }; }
+      const after = (w, ...keys) => words.find((o) => keys.includes(o.t) && o.x > w.x && o.x - w.x1 < 0.4 && Math.abs(o.y - w.y) < 0.1) || w;
+      if (order || pay) { const w = order ? after(order, 'OF') : after(pay, 'TO', 'THE'); found.payee = { x: w.x1 + 0.12, y: (w.y + w.y1) / 2 - 0.12 }; }
       if (date) found.date = { x: date.x1 + 0.1, y: (date.y + date.y1) / 2 - 0.13 };
       if (dollar) found.amount = { x: dollar.x1 + 0.06, y: (dollar.y + dollar.y1) / 2 - 0.1 };
       if (dollars) found.words = { x: 0.35, y: (dollars.y + dollars.y1) / 2 - 0.12, x1: dollars.x - 0.1 };
@@ -131,11 +152,10 @@ export function renderScan(v) {
   v.querySelector('#sMake').onclick = async () => {
     if (!st.img) return toast('Upload a check first');
     process(); setStep(3);
-    const img = out.toDataURL('image/jpeg', 0.9);
     const f = FORMATS[st.format];
     const tpl = st.format === 'personal-3up' ? makePersonalTemplate(st.name) : makeBusinessTemplate(st.name);
     tpl.format = st.format; tpl.w = f.w; tpl.h = f.h; tpl.slots = clone(f.slots); if (st.format !== 'biz-voucher') tpl.stub.enabled = false;
-    tpl.background = { ...tpl.background, color: '#ffffff', pattern: 'none', image: img, imageOpacity: 1, imageFit: 'stretch', imageGuideOnly: st.mode === 'guide' };
+    tpl.background = { ...tpl.background, color: '#ffffff', pattern: 'none', image: '', imageOpacity: 1, imageFit: 'stretch', imageGuideOnly: st.mode === 'guide' };
     tpl.border.style = 'none'; tpl.watermark.text = '';
     tpl.preprinted = st.mode === 'guide';
     // keep fill-in fields (+ MICR when reprinting on blank stock); the scan already shows labels & lines
@@ -143,10 +163,22 @@ export function renderScan(v) {
     const fd = st.found || {};
     const byName = (n) => tpl.elements.find((e) => e.name === n);
     const put = (n, p, extra = {}) => { const e = byName(n); if (e && p) Object.assign(e, { x: +p.x.toFixed(3), y: +p.y.toFixed(3) }, extra); };
-    put('Payee', fd.payee); put('Date', fd.date); put('Amount', fd.amount, { align: 'left', w: 1.2 });
+    put('Payee', fd.payee); put('Date', fd.date); put('Amount', fd.amount, { align: 'left', w: 1.28 });
     if (fd.words) put('Amount in words', fd.words, { w: +(fd.words.x1 - fd.words.x).toFixed(3) });
     put('Memo', fd.memo); put('Signature', fd.signature); put('Check number', fd.number);
     if (!fd.number && st.mode === 'guide') tpl.elements = tpl.elements.filter((e) => e.name !== 'Check number');
+    // optionally paint paper colour over the old handwriting / typed fill-ins
+    const ec = document.createElement('canvas'); ec.width = out.width; ec.height = out.height; const eg = ec.getContext('2d'); eg.drawImage(out, 0, 0);
+    if (v.querySelector('#sEr').checked) {
+      const k = out.width / f.w;
+      for (const e of tpl.elements) {
+        if (e.kind === 'micr') continue;
+        const h = e.kind === 'image' ? e.h : ((e.size || 10) / 72) * 1.25;
+        eg.fillStyle = paperColor(eg, out.width, (e.y - 0.08) * k);
+        eg.fillRect((e.x - 0.04) * k, (e.y - 0.02) * k, (e.w + 0.1) * k, (h + 0.02) * k);
+      }
+    }
+    const img = ec.toDataURL('image/jpeg', 0.9); tpl.background.image = img;
     try { const pal = await palette(img); const p = pal.filter((x) => x.sat > 0.15); if (p.length) { tpl.border.color = p[0].hex; } } catch (e) {}
     S.templates.push(tpl); emit(); toast('Template created — fine-tune it in the designer'); window.cfGo('designer', tpl.id);
   };

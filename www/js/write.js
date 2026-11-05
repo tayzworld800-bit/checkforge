@@ -36,7 +36,7 @@ export function renderWrite(v) {
   const expenseCats = S.categories.filter((c) => c.type === 'expense');
   v.innerHTML = header('Write a check', 'Fill it in, preview it at real size, then print or download a PDF.',
     `<span class="pill" id="wBatchPill" style="display:none"></span><button class="btn" id="wBatchPrint" style="display:none">${ic('layers')} Print batch</button>`) + `
-  <div class="split" style="grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)">
+  <div class="split write-split">
     <div class="card"><div class="card-b stack">
       <div class="row2"><label class="field"><span>From account</span><select class="input" data-k="accountId">${S.accounts.map((a) => opt(a.id, `${a.label} · ${a.bankName}`, d.accountId)).join('')}</select></label>
         <label class="field"><span>Check design</span><select class="input" data-k="templateId">${S.templates.map((t) => opt(t.id, t.name, d.templateId)).join('')}</select></label></div>

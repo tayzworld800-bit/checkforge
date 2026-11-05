@@ -17,8 +17,9 @@ db.commit()
 
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-client = Anthropic()
+client = Anthropic(default_headers={"anthropic-version": "2023-06-01"})
 MODEL = "claude_sonnet_5_5"
+FALLBACK_MODEL = "claude_opus_5_5"
 
 
 def visitor(req: Request) -> str:
@@ -54,7 +55,7 @@ async def put_ws(req: Request):
 
 
 TAX_FACTS = """Verified 2026 US federal facts (tax year 2026):
-- Form 1099-NEC / 1099-MISC reporting threshold rose from $600 to $2,000 for payments made after Dec 31, 2025 (One Big Beautiful Bill Act); inflation-indexed from 2027. Royalties stay at $10. Backup-withholding payees need a 1099 regardless of amount. Card / PayPal / Venmo payments are reported on 1099-K by the processor, not on 1099-NEC. Payments to most corporations are excluded, but attorney fees are reportable even if incorporated.
+- Form 1099-NEC / 1099-MISC reporting threshold rose from $600 to $2,000 for payments made after Dec 31, 2025 (One Big Beautiful Bill Act); inflation-indexed from 2027. Royalties stay at $10. Backup-withholding payees need a 1099 regardless of amount. Card / PayPal / Venmo payments are reported on 1099-K by the processor, not on 1099-NEC. Payments to most corporations are excluded, but attorney fees are reportable even if the law firm is incorporated (the $2,000 threshold still applies).
 - 2026 Forms 1099-NEC are due to recipients and the IRS by Monday, Feb 1, 2027 (Jan 31 is a Sunday).
 - Self-employment tax: 15.3% (12.4% Social Security on net SE earnings up to the $184,500 2026 wage base, plus 2.9% Medicare with no cap; 0.9% Additional Medicare above $200k single). Net SE earnings = 92.35% of net profit. Half of SE tax is an above-the-line deduction. SE tax applies when net SE earnings are $400+.
 - 2026 standard mileage rate for business: 72.5 cents/mile Jan 1–Jun 30, 2026, and 76 cents/mile Jul 1–Dec 31, 2026 (IRS Announcement 2026-11).
@@ -81,14 +82,20 @@ def ai_chat(body: ChatIn):
         return {"reply": "Ask me anything about your books or taxes."}
     snap = json.dumps(body.snapshot or {}, default=str)[:12000]
     try:
-        r = client.messages.create(
-            model=MODEL, max_tokens=1200,
-            system=SYSTEM + "\n\nBOOKS SNAPSHOT (JSON):\n" + snap,
-            messages=[{"role": m["role"], "content": str(m["content"])[:6000]} for m in msgs],
-        )
-        text = "".join(getattr(b, "text", "") for b in r.content)
-        return {"reply": text.strip()}
+        text = ""
+        for attempt in range(2):  # retry once if the model returns an empty message
+            r = client.messages.create(
+                model=MODEL if attempt == 0 else FALLBACK_MODEL, max_tokens=2000,
+                system=SYSTEM + "\n\nBOOKS SNAPSHOT (JSON):\n" + snap,
+                messages=[{"role": m["role"], "content": str(m["content"])[:6000]} for m in msgs],
+            )
+            text = "".join(getattr(b, "text", "") for b in r.content).strip()
+            if text:
+                break
+            print("AI empty:", r.stop_reason, [getattr(b, "type", "?") for b in r.content], flush=True)
+        return {"reply": text}
     except Exception as e:  # noqa: BLE001
+        print("AI error:", repr(e)[:1500], flush=True)
         return JSONResponse({"error": f"AI is unavailable right now ({type(e).__name__})."}, status_code=502)
 
 
@@ -112,6 +119,7 @@ def ai_categorize(body: CatIn):
         data["results"] = [x for x in data.get("results", []) if x.get("categoryId") in valid]
         return data
     except Exception as e:  # noqa: BLE001
+        print("AI error:", repr(e)[:1500], flush=True)
         return JSONResponse({"error": f"AI categorization failed ({type(e).__name__})."}, status_code=502)
 
 

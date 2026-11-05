@@ -120,8 +120,8 @@ function seedChecks(accts) {
   for (let i = 0; i < 9; i++) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i * 4);
     const acct = accts[i % 3 === 2 ? 1 : 0];
-    out.push({ id: uid('chk'), accountId: acct.id, templateId: null, number: (i % 3 === 2 ? 2186 : 1042) - i, payee: p[i % p.length], payeeAddress: '',
-      amount: Math.round((180 + ((i * 7919) % 4200)) * 100 + (i * 37) % 100) / 100, date: d.toISOString().slice(0, 10), memo: ['Invoice 4471', 'Utilities', 'Framing lumber', 'Permit fee', 'Rough-in', 'Panel upgrade'][i % 6],
+    out.push({ id: uid('chk'), accountId: acct.id, templateId: null, number: (i % 3 === 2 ? 2186 : 1042) - i, payee: i % 3 === 2 ? ['Vista Irrigation District', 'Palomar Family Dental', 'Little Sprouts Preschool'][(i - 2) / 3] : p[i % p.length], payeeAddress: '',
+      amount: Math.round((180 + ((i * 7919) % 4200)) * 100 + (i * 37) % 100) / 100, date: d.toISOString().slice(0, 10), memo: i % 3 === 2 ? ['Water bill', 'Cleaning', 'November tuition'][(i - 2) / 3] : ['Invoice 4471', 'Utilities', 'Framing lumber', 'Permit fee', 'Rough-in', 'Panel upgrade'][i % 6],
       status: i === 4 ? 'void' : 'printed', createdAt: d.getTime() });
   }
   return out;

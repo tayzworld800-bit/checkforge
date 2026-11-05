@@ -268,7 +268,7 @@ export function renderReports(v) {
   let year = S.tax.year;
   const draw = () => {
     const sum = yearSummary(year); const m = monthly(year); const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const exp = Object.entries(sum.byCat).filter(([k]) => catById(k)?.type === 'expense' || k === '_unexp').map(([k, val]) => [k === '_unexp' ? 'Uncategorized' : catById(k).name, val, catById(k)?.line || '']).sort((a, b) => b[1] - a[1]);
+    const exp = Object.entries(sum.byCat).filter(([k]) => k !== 'nonded' && (catById(k)?.type === 'expense' || k === '_unexp')).map(([k, val]) => [k === '_unexp' ? 'Uncategorized' : catById(k).name, val, catById(k)?.line || '']).sort((a, b) => b[1] - a[1]);
     const inc = Object.entries(sum.byCat).filter(([k]) => catById(k)?.type === 'income' || k === '_uninc').map(([k, val]) => [k === '_uninc' ? 'Uncategorized income' : catById(k).name, val]);
     const maxE = Math.max(1, ...exp.map((e) => e[1]));
     const years = [...new Set([S.tax.year, ...S.transactions.map((t) => +t.date.slice(0, 4))])].sort().reverse();
@@ -277,7 +277,7 @@ export function renderReports(v) {
       <table class="t"><tbody>
         <tr><td colspan="2" style="font-weight:700">Income</td></tr>${inc.map(([n, val]) => `<tr><td style="padding-left:20px">${esc(n)}</td><td class="num">$${money(val)}</td></tr>`).join('')}
         <tr><td style="font-weight:600">Total income</td><td class="num" style="font-weight:600">$${money(sum.income)}</td></tr>
-        <tr><td colspan="2" style="font-weight:700;padding-top:14px">Expenses</td></tr>${exp.filter((e) => e[0] !== catById('nonded').name).map(([n, val]) => `<tr><td style="padding-left:20px">${esc(n)}</td><td class="num">$${money(val)}</td></tr>`).join('')}
+        <tr><td colspan="2" style="font-weight:700;padding-top:14px">Expenses</td></tr>${exp.map(([n, val]) => `<tr><td style="padding-left:20px">${esc(n)}</td><td class="num">$${money(val)}</td></tr>`).join('')}
         <tr><td style="font-weight:600">Total expenses</td><td class="num" style="font-weight:600">$${money(sum.expenses)}</td></tr>
         <tr><td style="font-weight:700;font-size:1.05em;padding-top:12px">Net income (books)</td><td class="num" style="font-weight:700;font-size:1.05em;padding-top:12px">$${money(sum.income - sum.expenses)}</td></tr>
         <tr><td class="xs muted" colspan="2">Owner draws / personal (not on P&L): $${money(sum.nonded)} · Schedule C net after 50% meals limit and mileage: $${money(sum.net)}</td></tr>

@@ -199,3 +199,16 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 }
 @media (max-width: 480px) { .g4 { grid-template-columns: 1fr 1fr; } .kpi .value { font-size: 1.25rem; } .topbar h1 { font-size: 1.25rem; } }
 .input.sm { height: 30px; padding: 0 8px; font-size: var(--text-xs); }
+.card-h .hstack .input { width: auto; }
+.card-h h3 { display: flex; align-items: center; gap: 8px; }
+.card-h h3 svg { width: 16px; height: 16px; flex: none; }
+.btn svg { flex: none; }
+.actions .input { width: auto; }
+.split > *, .grid > *, .stack > * { min-width: 0; }
+.hstack { flex-wrap: wrap; }
+@media (max-width: 640px) { .card-h { flex-wrap: wrap; gap: 8px; } .legend { flex-wrap: wrap; } }
+.scan-split { grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); }
+@media (max-width: 900px) { .scan-split { grid-template-columns: minmax(0,1fr); } }
+.steps { flex-wrap: wrap; }
+.write-split { grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); }
+@media (max-width: 900px) { .write-split { grid-template-columns: minmax(0,1fr); } }
