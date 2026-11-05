@@ -1,11 +1,11 @@
-import { S, subscribe, emit, API, restoreRemote, restoreNative, serialize, applyWorkspace, getAccount, getTemplate, activePrinter, FORMATS, makeBusinessTemplate, makePersonalTemplate } from './state.js';
+import { S, subscribe, emit, API, restoreRemote, restoreNative, serialize, applyWorkspace, getAccount, getTemplate, activePrinter, FORMATS, makeBusinessTemplate, makePersonalTemplate, checkingAccounts, kindOf, ACCOUNT_KINDS, SCHEDULE_C, catById, newDraft } from './state.js';
 import { injectFontFaces } from './fonts.js';
 import { renderCheck, buildContext } from './render.js';
 import { esc, money, uid, clone, validRouting, fmtDate, downloadBlob, readFileAsDataURL, parseInches, fmtInches } from './util.js';
 import { icons, ic, toast, modal, confirmDialog, opt, bindInputs } from './ui.js';
 import { logoDialog, signatureDialog } from './imagetools.js';
 import { calibrationPDF, checksPDF } from './pdf.js';
-import { yearSummary, taxEstimate, monthly, arSummary, vendors1099, EST_DUE, NEC_DUE } from './ledger.js';
+import { yearSummary, taxEstimate, monthly, arSummary, vendors1099, EST_DUE, NEC_DUE, accountBalance, accountActivity, balanceSheet } from './ledger.js';
 import { renderWrite } from './write.js';
 import { renderDesigner } from './designer.js';
 import { renderScan } from './scan.js';
@@ -15,11 +15,11 @@ import { renderTax, renderAssistant } from './tax.js';
 API.base = (window.CF_API || '').replace(/\/$/, '');
 
 const NAV = [
-  ['', [['dashboard', 'layout-dashboard', 'Dashboard']]],
+  ['', [['dashboard', 'layout-dashboard', 'Dashboard'], ['accounts', 'wallet', 'Accounts']]],
   ['Checks', [['write', 'pen-line', 'Write a check'], ['register', 'list-checks', 'Check register'], ['templates', 'layout-template', 'Check designs'], ['scan', 'scan-line', 'Scan a check']]],
   ['Books', [['transactions', 'arrow-left-right', 'Transactions'], ['invoices', 'file-text', 'Invoices'], ['contacts', 'users', 'Vendors & customers'], ['reports', 'chart-column', 'Reports']]],
   ['Taxes', [['tax', 'landmark', 'Tax center'], ['assistant', 'sparkles', 'AI tax assistant']]],
-  ['Setup', [['accounts', 'building-2', 'Bank accounts'], ['printer', 'printer', 'Printer setup'], ['data', 'hard-drive', 'Data & backup']]],
+  ['Setup', [['printer', 'printer', 'Printer setup'], ['data', 'hard-drive', 'Data & backup']]],
 ];
 
 let route = 'dashboard', param = null, cleanup = null;
@@ -57,7 +57,7 @@ export function header(title, sub, actions = '') {
   return `<div class="topbar"><div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="actions">${actions}</div></div>`;
 }
 export function checkThumb(tpl, account, data = {}) {
-  const ctx = buildContext(account || S.accounts[0], { number: account?.nextCheck || 1001, date: new Date().toISOString().slice(0, 10), payee: 'Sample Payee Inc.', amount: 1250.0, memo: 'Invoice 1024', ...data });
+  const ctx = buildContext(account || checkingAccounts()[0], { number: account?.nextCheck || 1001, date: new Date().toISOString().slice(0, 10), payee: 'Sample Payee Inc.', amount: 1250.0, memo: 'Invoice 1024', ...data });
   const { svg } = renderCheck(tpl, ctx, {});
   return `<div style="aspect-ratio:${tpl.w}/${tpl.h};background:#fff">${svg.replace(/width="[^"]+in" height="[^"]+in"/, 'width="100%" height="100%"')}</div>`;
 }
@@ -89,6 +89,10 @@ function renderDashboard(v) {
         </tbody></table></div></div>
     </div>
     <div class="stack">
+      <div class="card"><div class="card-h"><h3>Accounts</h3><div class="hstack"><button class="btn sm ghost" data-go="accounts">View all</button><button class="btn sm" id="dAddAcct">${ic('plus')} Add</button></div></div><div class="card-b stack" style="gap:9px">
+        ${S.accounts.slice(0, 6).map((a) => { const b = accountBalance(a); const k = kindOf(a); return `<button class="hstack acct-row" data-acct="${a.id}"><span class="acct-ic sm" style="background:${a.color || '#55606b'}">${ic(k.icon)}</span><span class="small" style="flex:1;text-align:left">${esc(a.label)}<span class="xs muted"> · ${k.name}</span></span><span class="small tabular" style="font-weight:600">${k.liability ? 'owe ' : ''}${b < 0 ? '−' : ''}$${money(Math.abs(b))}</span></button>`; }).join('')}
+        ${S.accounts.length > 6 ? `<div class="xs muted">+ ${S.accounts.length - 6} more</div>` : ''}
+      </div></div>
       <div class="card"><div class="card-h"><h3>Coming up</h3></div><div class="card-b stack" style="gap:10px">
         ${dl.map((x) => `<div class="hstack" style="justify-content:space-between"><span class="small">${x.t}</span><span class="pill ${daysTo(x.d) < 30 ? 'amber' : ''}">${fmtDate(x.d, 'long')}</span></div>`).join('')}
         <div class="hstack" style="justify-content:space-between"><span class="small">Open invoices (${ar.count})</span><span class="pill blue">$${money(ar.open)}</span></div>
@@ -105,6 +109,8 @@ function renderDashboard(v) {
   </div>`;
   v.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
   v.querySelectorAll('[data-ask]').forEach((b) => (b.onclick = () => go('assistant', encodeURIComponent(b.dataset.ask))));
+  v.querySelectorAll('[data-acct]').forEach((b) => (b.onclick = () => go('transactions', b.dataset.acct)));
+  v.querySelector('#dAddAcct').onclick = () => addAccountPicker(() => { renderDashboard(v); icons(); });
 }
 const daysTo = (iso) => Math.round((new Date(iso) - new Date()) / 864e5);
 export const statusPill = (s) => `<span class="pill ${s === 'printed' ? 'green' : s === 'void' ? 'red' : s === 'cleared' ? 'blue' : 'amber'}">${s}</span>`;
@@ -136,7 +142,7 @@ function renderRegister(v) {
     icons();
   };
   v.innerHTML = header('Check register', 'Every check you write, void or reprint.', `<button class="btn" id="regCsv">${ic('download')} Export CSV</button><button class="btn primary" onclick="cfGo('write')">${ic('pen-line')} Write a check</button>`) + `
-  <div class="card"><div class="card-h"><div class="hstack"><input class="input" id="regQ" placeholder="Search payee, memo or number" style="width:260px"><select class="input" id="regA" style="width:180px">${opt('all', 'All accounts', 'all')}${S.accounts.map((a) => opt(a.id, a.label, '')).join('')}</select></div><span class="small muted" id="regTotal"></span></div>
+  <div class="card"><div class="card-h"><div class="hstack"><input class="input" id="regQ" placeholder="Search payee, memo or number" style="width:260px"><select class="input" id="regA" style="width:180px">${opt('all', 'All accounts', 'all')}${checkingAccounts().map((a) => opt(a.id, a.label, '')).join('')}</select></div><span class="small muted" id="regTotal"></span></div>
   <div class="table-wrap"><table class="t"><thead><tr><th>No.</th><th>Date</th><th>Payee / memo</th><th>Account</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead><tbody id="regBody"></tbody></table></div></div>`;
   v.querySelector('#regQ').oninput = (e) => { q = e.target.value; drawList(); };
   v.querySelector('#regA').onchange = (e) => { acct = e.target.value; drawList(); };
@@ -149,9 +155,9 @@ function renderRegister(v) {
 
 // ---------- Templates ----------
 function renderTemplates(v) {
-  const acct = S.accounts[0];
+  const acct = checkingAccounts()[0];
   v.innerHTML = header('Check designs', 'Business and personal layouts. Every element is editable.', `<button class="btn" onclick="cfGo('scan')">${ic('scan-line')} From a scanned check</button><button class="btn primary" id="tNew">${ic('plus')} New design</button>`) + `
-  <div class="grid g3" id="tGrid">${S.templates.map((t) => `<div class="card tpl-card"><div class="thumb" data-edit="${t.id}">${checkThumb(t, S.accounts.find((a) => a.defaultTemplate === t.id) || (t.format === 'personal-3up' ? S.accounts[1] : acct))}</div>
+  <div class="grid g3" id="tGrid">${S.templates.map((t) => `<div class="card tpl-card"><div class="thumb" data-edit="${t.id}">${checkThumb(t, checkingAccounts().find((a) => a.defaultTemplate === t.id) || (t.format === 'personal-3up' ? checkingAccounts()[1] : acct))}</div>
     <div class="meta"><div><div style="font-weight:600">${esc(t.name)}</div><div class="xs muted">${FORMATS[t.format]?.label || 'Custom'} · ${t.w}" × ${t.h}"${t.preprinted ? ' · pre-printed stock' : ''}</div></div>
     <div class="hstack"><button class="btn sm icon" data-dup="${t.id}" aria-label="Duplicate">${ic('copy')}</button><button class="btn sm icon danger" data-del="${t.id}" aria-label="Delete">${ic('trash-2')}</button><button class="btn sm" data-edit="${t.id}">Edit</button></div></div></div>`).join('')}</div>`;
   v.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => go('designer', b.dataset.edit)));
@@ -170,42 +176,164 @@ function renderTemplates(v) {
 }
 
 // ---------- Accounts ----------
-function renderAccounts(v) {
-  v.innerHTML = header('Bank accounts', 'Business and personal accounts, with logo, signature and MICR details.', `<button class="btn primary" id="aNew">${ic('plus')} Add account</button>`) + `
-  <div class="grid g2">${S.accounts.map((a) => `<div class="card"><div class="card-h"><div class="hstack">${a.logo ? `<img src="${a.logo}" alt="" style="height:30px;max-width:60px;object-fit:contain">` : ''}<div><div style="font-weight:600">${esc(a.label)} <span class="pill ${a.type === 'business' ? 'green' : 'blue'}">${a.type}</span></div><div class="xs muted">${esc(a.ownerName)}</div></div></div><button class="btn sm" data-ed="${a.id}">Edit</button></div>
-   <div class="card-b small stack" style="gap:6px"><div class="hstack" style="justify-content:space-between"><span class="muted">Bank</span><span>${esc(a.bankName)}</span></div>
-   <div class="hstack" style="justify-content:space-between"><span class="muted">Routing</span><span class="tabular">${esc(a.routing)} ${validRouting(a.routing) ? '<span class="pill green">valid</span>' : '<span class="pill red">check digit fails</span>'}</span></div>
-   <div class="hstack" style="justify-content:space-between"><span class="muted">Account</span><span class="tabular">····${esc(String(a.account).slice(-4))}</span></div>
-   <div class="hstack" style="justify-content:space-between"><span class="muted">Next check #</span><span class="tabular">${a.nextCheck}</span></div>
-   <div class="hstack" style="justify-content:space-between"><span class="muted">Signature</span><span>${a.signature?.mode === 'none' ? 'None' : a.signature?.mode === 'typed' ? `<span style="font-family:'${a.signature.font}';font-size:20px">${esc(a.signature.text)}</span>` : 'Image on file'}</span></div></div></div>`).join('')}</div>`;
-  v.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => accountDialog(getAccount(b.dataset.ed), () => { renderAccounts(v); icons(); })));
-  v.querySelector('#aNew').onclick = () => accountDialog(null, () => { renderAccounts(v); icons(); });
+function renderAccounts(v, param) {
+  let tab = param === 'categories' ? 'categories' : 'accounts';
+  const redraw = () => { renderAccounts(v, tab); icons(); };
+  v.innerHTML = header('Accounts', 'Every place your money lives — checking, savings, credit cards, cash and loans — plus the categories your books use.',
+    `<button class="btn" id="aXfer">${ic('arrow-left-right')} Transfer</button><button class="btn primary" id="aNew">${ic('plus')} Add account</button>`) + `
+  <div class="seg" style="margin-bottom:16px" role="tablist"><button data-tab="accounts" class="${tab === 'accounts' ? 'on' : ''}">Accounts</button><button data-tab="categories" class="${tab === 'categories' ? 'on' : ''}">Categories (chart of accounts)</button></div>
+  <div id="aBody"></div>`;
+  v.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; try { history.replaceState(null, '', '#accounts' + (tab === 'categories' ? '/categories' : '')); } catch (e) {} redraw(); }));
+  v.querySelector('#aNew').onclick = () => (tab === 'categories' ? categoryDialog(null, redraw) : addAccountPicker(redraw));
+  v.querySelector('#aNew').innerHTML = `${ic('plus')} ${tab === 'categories' ? 'Add category' : 'Add account'}`;
+  v.querySelector('#aXfer').onclick = () => transferDialog(redraw);
+  const body = v.querySelector('#aBody');
+  if (tab === 'categories') return drawCategories(body, redraw);
+  const bs = balanceSheet();
+  const groups = [...new Set(ACCOUNT_KINDS.map((k) => k.group))];
+  body.innerHTML = `
+  <div class="grid g4" style="margin-bottom:16px">
+    <div class="card kpi"><div class="label">Cash & bank</div><div class="value">$${money(bs.cash)}</div><div class="delta">Checking, savings and cash</div></div>
+    <div class="card kpi"><div class="label">Credit cards owed</div><div class="value">$${money(bs.cards)}</div><div class="delta">Current card balances</div></div>
+    <div class="card kpi"><div class="label">Loans owed</div><div class="value">$${money(bs.loans)}</div><div class="delta">Loans & lines of credit</div></div>
+    <div class="card kpi"><div class="label">Net position</div><div class="value" style="color:${bs.net < 0 ? 'var(--danger)' : 'inherit'}">${bs.net < 0 ? '−' : ''}$${money(Math.abs(bs.net))}</div><div class="delta">What you have minus what you owe</div></div>
+  </div>
+  <div class="card" style="margin-bottom:16px"><div class="card-b hstack" style="gap:8px"><span class="small muted" style="margin-right:4px">Quick add:</span>${ACCOUNT_KINDS.map((k) => `<button class="chip" data-add="${k.id}">${ic(k.icon)} ${k.name}</button>`).join('')}</div></div>
+  ${groups.map((g) => { const list = S.accounts.filter((a) => kindOf(a).group === g); if (!list.length) return ''; return `
+    <h2 class="section-title">${esc(g)} <span class="muted small">(${list.length})</span></h2>
+    <div class="grid g2" style="margin-bottom:18px">${list.map(accountCard).join('')}</div>`; }).join('')}
+  ${(S.transfers || []).length ? `<h2 class="section-title">Recent transfers</h2><div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Date</th><th>From</th><th>To</th><th>Memo</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+    ${[...S.transfers].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12).map((x) => `<tr><td>${fmtDate(x.date)}</td><td>${esc(getAccount(x.fromId)?.label || '—')}</td><td>${esc(getAccount(x.toId)?.label || '—')}</td><td class="small muted">${esc(x.memo || '')}</td><td class="num">$${money(x.amount)}</td><td><button class="btn sm ghost" data-xdel="${x.id}" aria-label="Delete transfer">${ic('trash-2')}</button></td></tr>`).join('')}
+    </tbody></table></div></div>` : ''}`;
+  body.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => accountDialog(null, redraw, b.dataset.add)));
+  body.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => accountDialog(getAccount(b.dataset.ed), redraw)));
+  body.querySelectorAll('[data-tx]').forEach((b) => (b.onclick = () => go('transactions', b.dataset.tx)));
+  body.querySelectorAll('[data-wc]').forEach((b) => (b.onclick = () => { S.draft = newDraft(b.dataset.wc); go('write'); }));
+  body.querySelectorAll('[data-xdel]').forEach((b) => (b.onclick = async () => { if (!(await confirmDialog('Delete transfer?', 'Both account balances will be recalculated.', 'Delete', true))) return; S.transfers = S.transfers.filter((x) => x.id !== b.dataset.xdel); emit(); redraw(); }));
 }
-export function accountDialog(existing, after) {
-  const a = existing ? clone(existing) : { id: uid('acct'), type: 'business', label: 'New account', ownerName: '', address1: '', address2: '', phone: '', bankName: '', bankAddress: '', routing: '', account: '', fractional: '', nextCheck: 1001, logo: '', signature: { mode: 'none' }, defaultTemplate: S.templates[0].id };
-  modal({ title: existing ? 'Edit account' : 'Add account', wide: true,
+function accountCard(a) {
+  const k = kindOf(a); const bal = accountBalance(a); const act = accountActivity(a);
+  const row = (l, r) => `<div class="hstack" style="justify-content:space-between"><span class="muted">${l}</span><span>${r}</span></div>`;
+  const last4 = a.account ? `····${esc(String(a.account).slice(-4))}` : '';
+  let extra = '';
+  if (k.id === 'checking') extra = row('Routing', `<span class="tabular">${esc(a.routing || '—')} ${a.routing ? (validRouting(a.routing) ? '<span class="pill green">valid</span>' : '<span class="pill red">check digit fails</span>') : ''}</span>`) + row('Next check #', `<span class="tabular">${a.nextCheck}</span>`) + row('Signature', a.signature?.mode === 'none' || !a.signature ? 'None' : a.signature.mode === 'typed' ? `<span style="font-family:'${a.signature.font}';font-size:20px">${esc(a.signature.text)}</span>` : 'Image on file');
+  if (k.id === 'credit' && +a.creditLimit) { const pct = Math.max(0, Math.min(100, (bal / a.creditLimit) * 100)); extra = row('Credit limit', `$${money(a.creditLimit)}`) + row('Available', `$${money(Math.max(0, a.creditLimit - bal))}`) + `<div class="meter" aria-label="Credit used"><i style="width:${pct}%;background:${pct > 70 ? 'var(--warn)' : 'var(--accent)'}"></i></div>`; }
+  if (k.id === 'loan' && +a.rate) extra = row('Interest rate', `${a.rate}%`);
+  return `<div class="card"><div class="card-h"><div class="hstack" style="flex-wrap:nowrap;min-width:0">${a.logo ? `<img src="${a.logo}" alt="" style="height:30px;max-width:60px;object-fit:contain">` : `<span class="acct-ic" style="background:${a.color || '#55606b'}">${ic(k.icon)}</span>`}
+    <div style="min-width:0"><div style="font-weight:600">${esc(a.label)} <span class="pill">${esc(k.name)}</span> <span class="pill ${a.type === 'business' ? 'green' : 'blue'}">${a.type || 'business'}</span></div><div class="xs muted">${esc(a.bankName || a.ownerName || '')} ${last4}</div></div></div>
+    <button class="btn sm" data-ed="${a.id}">Edit</button></div>
+    <div class="card-b small stack" style="gap:6px">
+      <div class="hstack" style="justify-content:space-between;align-items:baseline"><span class="muted">${k.liability ? 'Balance owed' : 'Balance'}</span><span class="acct-bal">${bal < 0 ? '−' : ''}$${money(Math.abs(bal))}</span></div>
+      ${a.openingBalance === undefined ? `<div class="hint" style="margin:0">${ic('info')} Set this account's opening balance so the balance matches your bank. <button class="btn sm ghost" data-ed="${a.id}" style="padding:0 4px">Set it</button></div>` : ''}
+      ${row('Activity', `${act.n} entries · in $${money(act.inflow)} · out $${money(act.outflow)}`)}
+      ${extra}
+      <div class="hstack" style="margin-top:6px"><button class="btn sm" data-tx="${a.id}">${ic('list')} Transactions</button>${k.checks ? `<button class="btn sm" data-wc="${a.id}">${ic('pen-line')} Write a check</button>` : ''}</div>
+    </div></div>`;
+}
+function addAccountPicker(after) {
+  const close = modal({ title: 'Add an account', body: `<p class="muted small" style="margin-top:0">What kind of account is it?</p><div class="grid g2">${ACCOUNT_KINDS.map((k) => `<button class="card kind-pick" data-k="${k.id}">${ic(k.icon)}<div><div style="font-weight:600">${k.name}</div><div class="xs muted">${{ checking: 'Write and print checks from it', savings: 'Reserves and tax set-asides', credit: 'Track charges and what you owe', cash: 'Petty cash or a cash drawer', loan: 'SBA loans, equipment loans, credit lines' }[k.id]}</div></div></button>`).join('')}</div>`,
+    onMount: (m) => m.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { close(); accountDialog(null, after, b.dataset.k); })) });
+}
+export function accountDialog(existing, after, kind = 'checking') {
+  const yr = new Date().getFullYear();
+  const a = existing ? clone(existing) : { id: uid('acct'), kind, type: 'business', label: '', ownerName: S.tax.businessName || '', address1: '', address2: '', phone: '', bankName: '', bankAddress: '', routing: '', account: '', fractional: '', nextCheck: 1001, logo: '', signature: { mode: 'none' }, defaultTemplate: S.templates[0].id, openingBalance: 0, openingDate: `${yr}-01-01`, creditLimit: 0, rate: 0, color: '#1f6f5c' };
+  if (!a.kind) a.kind = 'checking';
+  const only = (kinds) => `data-only="${kinds}"`;
+  modal({ title: existing ? `Edit ${a.label || 'account'}` : 'Add account', wide: true,
     body: `<div class="grid g2"><div class="stack">
-      <div class="row2"><label class="field"><span>Nickname</span><input class="input" data-k="label"></label><label class="field"><span>Type</span><select class="input" data-k="type">${opt('business', 'Business')}${opt('personal', 'Personal')}</select></label></div>
-      <label class="field"><span>Name printed on check</span><input class="input" data-k="ownerName"></label>
-      <label class="field"><span>Address line 1</span><input class="input" data-k="address1"></label>
-      <div class="row2"><label class="field"><span>City, state ZIP</span><input class="input" data-k="address2"></label><label class="field"><span>Phone</span><input class="input" data-k="phone"></label></div>
-      <div class="row2"><label class="field"><span>Default design</span><select class="input" data-k="defaultTemplate">${S.templates.map((t) => opt(t.id, t.name, a.defaultTemplate)).join('')}</select></label><label class="field"><span>Next check number</span><input class="input" data-k="nextCheck" data-type="num" type="number"></label></div>
+      <div class="row2"><label class="field"><span>Account type</span><select class="input" data-k="kind" id="aKind">${ACCOUNT_KINDS.map((k) => opt(k.id, k.name, a.kind)).join('')}</select></label><label class="field"><span>Business or personal</span><select class="input" data-k="type">${opt('business', 'Business', a.type)}${opt('personal', 'Personal', a.type)}</select></label></div>
+      <label class="field"><span>Nickname</span><input class="input" data-k="label" placeholder="e.g. Operating, Business Visa, Petty cash"></label>
+      <div class="row2"><label class="field"><span id="aBalLbl">Opening balance ($)</span><input class="input mono" data-k="openingBalance" data-type="num" type="number" step="0.01"></label><label class="field"><span>As of</span><input class="input" data-k="openingDate" type="date"></label></div>
+      <div class="hint" id="aBalHint"></div>
+      <div ${only('credit')}><label class="field"><span>Credit limit ($)</span><input class="input mono" data-k="creditLimit" data-type="num" type="number" step="0.01"></label></div>
+      <div ${only('loan')}><label class="field"><span>Interest rate (%)</span><input class="input mono" data-k="rate" data-type="num" type="number" step="0.01"></label></div>
+      <div ${only('checking')} class="stack">
+        <label class="field"><span>Name printed on check</span><input class="input" data-k="ownerName"></label>
+        <label class="field"><span>Address line 1</span><input class="input" data-k="address1"></label>
+        <div class="row2"><label class="field"><span>City, state ZIP</span><input class="input" data-k="address2"></label><label class="field"><span>Phone</span><input class="input" data-k="phone"></label></div>
+        <div class="row2"><label class="field"><span>Default design</span><select class="input" data-k="defaultTemplate">${S.templates.map((t) => opt(t.id, t.name, a.defaultTemplate)).join('')}</select></label><label class="field"><span>Next check number</span><input class="input" data-k="nextCheck" data-type="num" type="number"></label></div>
+      </div>
     </div><div class="stack">
-      <label class="field"><span>Bank name</span><input class="input" data-k="bankName"></label>
-      <label class="field"><span>Bank city / branch</span><input class="input" data-k="bankAddress"></label>
-      <div class="row2"><label class="field"><span>Routing number (9 digits)</span><input class="input mono" data-k="routing" id="aRt" inputmode="numeric" maxlength="9"></label><label class="field"><span>Account number</span><input class="input mono" data-k="account" inputmode="numeric"></label></div>
-      <div class="hint" id="aRtMsg"></div>
-      <label class="field"><span>Fractional routing (top-right of check, optional)</span><input class="input mono" data-k="fractional" placeholder="e.g. 90-4024/1220"></label>
-      <div class="hstack"><button class="btn" id="aLogo">${ic('image')} ${a.logo ? 'Replace logo' : 'Upload logo'}</button><button class="btn" id="aSig">${ic('signature')} Signature</button>${a.logo ? `<img src="${a.logo}" alt="" style="height:32px;max-width:80px;object-fit:contain">` : ''}</div>
+      <label class="field"><span id="aInstLbl">Bank name</span><input class="input" data-k="bankName"></label>
+      <label class="field"><span id="aNumLbl">Account number</span><input class="input mono" data-k="account" inputmode="numeric"></label>
+      <div ${only('checking')} class="stack">
+        <label class="field"><span>Bank city / branch</span><input class="input" data-k="bankAddress"></label>
+        <label class="field"><span>Routing number (9 digits)</span><input class="input mono" data-k="routing" id="aRt" inputmode="numeric" maxlength="9"></label>
+        <div class="hint" id="aRtMsg"></div>
+        <label class="field"><span>Fractional routing (top-right of check, optional)</span><input class="input mono" data-k="fractional" placeholder="e.g. 90-4024/1220"></label>
+        <div class="hstack"><button class="btn" id="aLogo">${ic('image')} ${a.logo ? 'Replace logo' : 'Upload logo'}</button><button class="btn" id="aSig">${ic('signature')} Signature</button>${a.logo ? `<img src="${a.logo}" alt="" style="height:32px;max-width:80px;object-fit:contain">` : ''}</div>
+      </div>
+      <label class="field"><span>Color</span><input class="input" data-k="color" type="color" style="height:38px;padding:4px"></label>
     </div></div>`,
     foot: `${existing ? '<button class="btn danger" id="aDel" style="margin-right:auto">Delete</button>' : ''}<button class="btn" data-close>Cancel</button><button class="btn primary" id="aSave">Save account</button>`,
     onMount: (m, close) => {
-      const chk = () => { const ok = validRouting(a.routing); m.querySelector('#aRt').classList.toggle('bad', !!a.routing && !ok); m.querySelector('#aRtMsg').innerHTML = !a.routing ? 'The routing number is printed between the ⑆ symbols on an existing check.' : ok ? '<span style="color:var(--accent)">Routing number passes the ABA check-digit test.</span>' : '<span style="color:var(--danger)">This routing number fails the ABA check-digit test — double-check it.</span>'; };
-      bindInputs(m, a, (k) => { if (k === 'routing') chk(); }); chk();
+      const chk = () => { const el = m.querySelector('#aRtMsg'); if (!el) return; const ok = validRouting(a.routing); m.querySelector('#aRt').classList.toggle('bad', !!a.routing && !ok); el.innerHTML = !a.routing ? 'The routing number is printed between the ⑆ symbols on an existing check.' : ok ? '<span style="color:var(--accent)">Routing number passes the ABA check-digit test.</span>' : '<span style="color:var(--danger)">This routing number fails the ABA check-digit test — double-check it.</span>'; };
+      const kindUI = () => {
+        const k = kindOf(a);
+        m.querySelectorAll('[data-only]').forEach((el) => (el.style.display = el.dataset.only.split(',').includes(k.id) ? '' : 'none'));
+        m.querySelector('#aBalLbl').textContent = k.liability ? 'Balance owed ($)' : 'Opening balance ($)';
+        m.querySelector('#aBalHint').textContent = k.liability ? 'Enter what you owed on the "as of" date. Charges add to it; payments (transfers in) reduce it.' : 'Enter the balance on the "as of" date. Deposits, checks and transfers after that date update it automatically.';
+        m.querySelector('#aInstLbl').textContent = k.id === 'cash' ? 'Location (optional)' : k.id === 'loan' ? 'Lender' : k.id === 'credit' ? 'Card issuer' : 'Bank name';
+        m.querySelector('#aNumLbl').textContent = k.id === 'checking' ? 'Account number' : k.id === 'cash' ? 'Reference (optional)' : 'Account number or last 4 digits';
+      };
+      bindInputs(m, a, (key) => { if (key === 'routing') chk(); if (key === 'kind') kindUI(); }); chk(); kindUI();
       m.querySelector('#aLogo').onclick = () => logoDialog((src) => { a.logo = src; toast('Logo added'); }, a.logo);
       m.querySelector('#aSig').onclick = () => signatureDialog(a, (sig) => { a.signature = sig; toast('Signature saved'); });
-      m.querySelector('#aSave').onclick = () => { const i = S.accounts.findIndex((x) => x.id === a.id); if (i >= 0) S.accounts[i] = a; else S.accounts.push(a); emit(); close(); after?.(); toast('Account saved'); };
-      m.querySelector('#aDel')?.addEventListener('click', async () => { if (S.accounts.length < 2) return toast('Keep at least one account'); if (!(await confirmDialog('Delete account?', 'Checks already written stay in the register.', 'Delete', true))) return; S.accounts = S.accounts.filter((x) => x.id !== a.id); emit(); close(); after?.(); });
+      m.querySelector('#aSave').onclick = () => {
+        if (!String(a.label || '').trim()) { a.label = `${a.bankName || kindOf(a).name}${a.account ? ' ' + String(a.account).slice(-4) : ''}`; }
+        if (existing && (existing.kind || 'checking') === 'checking' && a.kind !== 'checking' && checkingAccounts().length < 2) return toast('Keep at least one checking account for writing checks');
+        if (a.kind === 'checking' && a.routing && !validRouting(a.routing)) toast('Saved — but the routing number fails the check-digit test');
+        const i = S.accounts.findIndex((x) => x.id === a.id); if (i >= 0) S.accounts[i] = a; else S.accounts.push(a);
+        emit(); close(); after?.(); toast('Account saved');
+      };
+      m.querySelector('#aDel')?.addEventListener('click', async () => {
+        if ((existing.kind || 'checking') === 'checking' && checkingAccounts().length < 2) return toast('Keep at least one checking account for writing checks');
+        const used = S.transactions.filter((t) => t.accountId === a.id).length; const dest = S.accounts.find((x) => x.id !== a.id && (x.kind || 'checking') === 'checking');
+        if (!(await confirmDialog('Delete account?', used ? `Its ${used} transactions stay in your books and move to ${dest?.label}. Checks already written stay in the register.` : 'Checks already written stay in the register.', 'Delete', true))) return;
+        for (const t of S.transactions) if (t.accountId === a.id) t.accountId = dest?.id;
+        S.transfers = (S.transfers || []).filter((x) => x.fromId !== a.id && x.toId !== a.id);
+        S.accounts = S.accounts.filter((x) => x.id !== a.id); emit(); close(); after?.();
+      });
+    } });
+}
+function transferDialog(after) {
+  if (S.accounts.length < 2) return toast('Add a second account first');
+  const x = { id: uid('xfer'), date: new Date().toISOString().slice(0, 10), amount: 0, fromId: S.accounts[0].id, toId: S.accounts.find((a) => kindOf(a).liability)?.id || S.accounts[1].id, memo: '' };
+  const lab = (a) => `${a.label} · ${kindOf(a).name}`;
+  modal({ title: 'Transfer between accounts',
+    body: `<p class="small muted" style="margin-top:0">Use transfers for credit-card payments, loan payments, moving money to savings or refilling petty cash. Transfers change balances but are not income or expenses, so they don't affect your taxes.</p>
+      <div class="row2"><label class="field"><span>From</span><select class="input" data-k="fromId">${S.accounts.map((a) => opt(a.id, lab(a), x.fromId)).join('')}</select></label><label class="field"><span>To</span><select class="input" data-k="toId">${S.accounts.map((a) => opt(a.id, lab(a), x.toId)).join('')}</select></label></div>
+      <div class="row2" style="margin-top:10px"><label class="field"><span>Amount ($)</span><input class="input mono" data-k="amount" data-type="num" type="number" step="0.01" min="0"></label><label class="field"><span>Date</span><input class="input" data-k="date" type="date"></label></div>
+      <label class="field" style="margin-top:10px"><span>Memo</span><input class="input" data-k="memo" placeholder="e.g. Card payment"></label>`,
+    foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="xSave">Save transfer</button>`,
+    onMount: (m, close) => { bindInputs(m, x); m.querySelector('#xSave').onclick = () => {
+      if (x.fromId === x.toId) return toast('Pick two different accounts'); if (!(+x.amount > 0)) return toast('Enter an amount');
+      (S.transfers ||= []).push({ ...x, amount: +(+x.amount).toFixed(2) }); emit(); close(); after?.(); toast('Transfer saved'); }; } });
+}
+function drawCategories(body, after) {
+  const used = {}; for (const t of S.transactions) used[t.categoryId] = (used[t.categoryId] || 0) + 1;
+  const lines = [...new Map(SCHEDULE_C.filter((c) => c.line).map((c) => [c.line, c])).values()];
+  const sec = (type) => { const list = S.categories.filter((c) => c.type === type); return `<div class="card" style="margin-bottom:16px"><div class="card-h"><h3>${type === 'income' ? 'Income' : 'Expense'} categories</h3><span class="xs muted">${list.length}</span></div>
+    <div class="table-wrap"><table class="t"><thead><tr><th>Name</th><th>Schedule C line</th><th class="num">Used</th><th></th></tr></thead><tbody>
+    ${list.map((c) => `<tr><td>${esc(c.name)} ${c.custom ? '<span class="pill">custom</span>' : ''}</td><td class="small">${c.line ? `Line ${esc(c.line)}` : '<span class="muted">Not deductible</span>'}</td><td class="num">${used[c.id] || 0}</td><td style="white-space:nowrap;text-align:right"><button class="btn sm ghost" data-ced="${c.id}" aria-label="Edit">${ic('pencil')}</button></td></tr>`).join('')}
+    </tbody></table></div></div>`; };
+  body.innerHTML = `<p class="small muted" style="margin-top:0">Categories are your chart of accounts. Each one maps to a line on Schedule C so your tax numbers fill in automatically. Add your own, like "Fuel" or "Subcontractors — electrical", and point them at the right line.</p><div class="split" style="align-items:start"><div>${sec('expense')}</div><div>${sec('income')}</div></div>`;
+  body.querySelectorAll('[data-ced]').forEach((b) => (b.onclick = () => categoryDialog(catById(b.dataset.ced), after)));
+  body._lines = lines;
+}
+function categoryDialog(existing, after) {
+  const c = existing ? { ...existing } : { id: uid('cat'), name: '', type: 'expense', line: '27a', custom: true };
+  const lines = [...new Map(SCHEDULE_C.filter((x) => x.line).map((x) => [x.line, x])).values()];
+  const used = S.transactions.filter((t) => t.categoryId === c.id).length;
+  modal({ title: existing ? 'Edit category' : 'Add category',
+    body: `<label class="field"><span>Name</span><input class="input" data-k="name" placeholder="e.g. Fuel"></label>
+      <div class="row2" style="margin-top:10px"><label class="field"><span>Type</span><select class="input" data-k="type" ${existing && !existing.custom ? 'disabled' : ''}>${opt('expense', 'Expense', c.type)}${opt('income', 'Income', c.type)}</select></label>
+      <label class="field"><span>Schedule C line</span><select class="input" data-k="line">${opt('', 'Not deductible / not on Schedule C', c.line)}${lines.map((x) => opt(x.line, `Line ${x.line} · ${x.name}`, c.line)).join('')}</select></label></div>
+      <div class="hint" style="margin-top:8px">Not sure which line? Ask the AI tax assistant, or choose line 27a (other expenses).</div>`,
+    foot: `${existing?.custom ? `<button class="btn danger" id="cDel" style="margin-right:auto" ${used ? `title="Used by ${used} transactions"` : ''}>Delete</button>` : ''}<button class="btn" data-close>Cancel</button><button class="btn primary" id="cSave">Save category</button>`,
+    onMount: (m, close) => { bindInputs(m, c);
+      m.querySelector('#cSave').onclick = () => { if (!c.name.trim()) return toast('Give the category a name'); const i = S.categories.findIndex((x) => x.id === c.id); if (i >= 0) S.categories[i] = c; else S.categories.push(c); emit(); close(); after?.(); toast('Category saved'); };
+      m.querySelector('#cDel')?.addEventListener('click', async () => { if (!(await confirmDialog('Delete category?', used ? `${used} transactions use it — they'll become uncategorized.` : 'This category is not used yet.', 'Delete', true))) return; for (const t of S.transactions) if (t.categoryId === c.id) t.categoryId = ''; S.categories = S.categories.filter((x) => x.id !== c.id); emit(); close(); after?.(); });
     } });
 }
 
@@ -266,7 +394,7 @@ function renderPrinter(v) {
     v.querySelector('#pSel').onchange = (e) => { S.activePrinterId = e.target.value; emit(); drawP(); icons(); };
     v.querySelector('#pAdd').onclick = () => { const n = { id: uid('prn'), name: 'Printer ' + (S.printers.length + 1), model: '', type: 'unknown', offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1, calibrated: false }; S.printers.push(n); S.activePrinterId = n.id; emit(); drawP(); icons(); };
     v.querySelector('#pCal').onclick = async () => { toast('Building alignment sheet…'); await calibrationPDF(tpl, 0); };
-    v.querySelector('#pTest').onclick = async () => { const a = S.accounts[0]; toast('Building test check…'); await checksPDF([{ tpl: getTemplate(a.defaultTemplate) || tpl, ctx: buildContext(a, { number: a.nextCheck, date: new Date().toISOString().slice(0, 10), payee: 'ALIGNMENT TEST — VOID', amount: 0, memo: 'Print on plain paper' }), check: {}, slot: 0 }], { printer: pr, name: 'alignment-test-check.pdf' }); };
+    v.querySelector('#pTest').onclick = async () => { const a = checkingAccounts()[0]; toast('Building test check…'); await checksPDF([{ tpl: getTemplate(a.defaultTemplate) || tpl, ctx: buildContext(a, { number: a.nextCheck, date: new Date().toISOString().slice(0, 10), payee: 'ALIGNMENT TEST — VOID', amount: 0, memo: 'Print on plain paper' }), check: {}, slot: 0 }], { printer: pr, name: 'alignment-test-check.pdf' }); };
     v.querySelectorAll('[data-nx]').forEach((b) => (b.onclick = () => { pr.offsetX = +(pr.offsetX + Number(b.dataset.nx) / 64).toFixed(4); pr.offsetY = +(pr.offsetY + Number(b.dataset.ny) / 64).toFixed(4); pr.calibrated = true; emit(); drawP(); icons(); }));
     v.querySelector('#pReset').onclick = () => { Object.assign(pr, { offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1, calibrated: false }); emit(); drawP(); icons(); };
     ['ax', 'ay', 'bx', 'by'].forEach((k) => { const i = v.querySelector('#m' + k[0].toUpperCase() + k[1]); i.value = meas[k]; i.oninput = () => (meas[k] = i.value); });

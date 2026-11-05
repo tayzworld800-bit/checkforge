@@ -1,5 +1,5 @@
 // Bookkeeping math: P&L, Schedule C, self-employment tax, 1099 tracking.
-import { S, catById } from './state.js';
+import { S, catById, kindOf } from './state.js';
 
 export const SS_WAGE_BASE = { 2025: 176100, 2026: 184500, 2027: 192300 };
 export const NEC_THRESHOLD = (y) => (y >= 2026 ? 2000 : 600);
@@ -101,4 +101,23 @@ export function snapshot() {
     contractors: vendors1099().slice(0, 12).map((v) => ({ name: v.name, paidByCheckOrBank: Math.round(v.reportable), paidByCard: Math.round(v.card), entity: v.vendor?.entity || 'unknown', w9OnFile: !!v.vendor?.w9, needs1099: v.needs })),
     openInvoices: Math.round(arSummary().open),
   };
+}
+
+// ---------- Account balances ----------
+export function accountActivity(a, upTo = '9999-12-31') {
+  const since = a.openingDate || '0000-01-01';
+  let inflow = 0, outflow = 0, n = 0;
+  for (const t of S.transactions) { if (t.accountId !== a.id || t.date < since || t.date > upTo) continue; n++; if (t.type === 'income') inflow += +t.amount || 0; else outflow += +t.amount || 0; }
+  for (const x of S.transfers || []) { if (x.date < since || x.date > upTo) continue; if (x.toId === a.id) { inflow += +x.amount || 0; n++; } if (x.fromId === a.id) { outflow += +x.amount || 0; n++; } }
+  return { inflow, outflow, n };
+}
+// Assets: money you have. Liabilities (cards, loans): amount you owe.
+export function accountBalance(a) {
+  const { inflow, outflow } = accountActivity(a); const open = +a.openingBalance || 0;
+  return kindOf(a).liability ? open + outflow - inflow : open + inflow - outflow;
+}
+export function balanceSheet() {
+  let cash = 0, cards = 0, loans = 0;
+  for (const a of S.accounts) { const b = accountBalance(a); const k = kindOf(a); if (!k.liability) cash += b; else if (k.id === 'credit') cards += b; else loans += b; }
+  return { cash, cards, loans, net: cash - cards - loans };
 }

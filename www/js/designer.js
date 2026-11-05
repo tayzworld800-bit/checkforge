@@ -1,4 +1,4 @@
-import { S, emit, getTemplate, getAccount, activePrinter, FORMATS } from './state.js';
+import { S, emit, getTemplate, getAccount, activePrinter, FORMATS , checkingAccounts } from './state.js';
 import { renderCheck, buildContext, TOKENS, MICR_PITCH } from './render.js';
 import { esc, uid, clone, clamp, readFileAsDataURL, todayISO, fmtInches } from './util.js';
 import { icons, ic, toast, opt, bindInputs, confirmDialog } from './ui.js';
@@ -15,7 +15,7 @@ const PALETTES = [
 
 export function renderDesigner(v, id) {
   const tpl = getTemplate(id) || S.templates[0];
-  let sel = null, zoom = 'fit', ppi = 96, snap = 1 / 32, grid = false, previewAcct = S.accounts.find((a) => a.defaultTemplate === tpl.id) || S.accounts[tpl.format === 'personal-3up' ? 1 : 0] || S.accounts[0];
+  let sel = null, zoom = 'fit', ppi = 96, snap = 1 / 32, grid = false, previewAcct = checkingAccounts().find((a) => a.defaultTemplate === tpl.id) || checkingAccounts()[tpl.format === 'personal-3up' ? 1 : 0] || checkingAccounts()[0];
   let showTokens = false;
   const hist = [clone(tpl)]; let hi = 0;
   const pushHist = () => { hist.splice(hi + 1); hist.push(clone(tpl)); if (hist.length > 80) hist.shift(); hi = hist.length - 1; tpl.updatedAt = Date.now(); emit(); };
@@ -29,7 +29,7 @@ export function renderDesigner(v, id) {
     <div class="hstack"><input class="input" id="dName" style="width:240px" value="${esc(tpl.name)}" aria-label="Design name">
       <button class="btn sm icon" id="dUndo" aria-label="Undo">${ic('undo-2')}</button><button class="btn sm icon" id="dRedo" aria-label="Redo">${ic('redo-2')}</button>
       <div class="seg" id="dAdd">${[['text', 'Text'], ['field', 'Data field'], ['line', 'Line'], ['rect', 'Box'], ['image', 'Image'], ['logo', 'Logo']].map(([k, l]) => `<button data-add="${k}">+ ${l}</button>`).join('')}</div></div>
-    <div class="hstack"><select class="input" id="dAcct" style="width:170px" aria-label="Preview account">${S.accounts.map((a) => opt(a.id, 'Preview: ' + a.label, previewAcct.id)).join('')}</select>
+    <div class="hstack"><select class="input" id="dAcct" style="width:170px" aria-label="Preview account">${checkingAccounts().map((a) => opt(a.id, 'Preview: ' + a.label, previewAcct.id)).join('')}</select>
       <label class="check-inline small"><input type="checkbox" id="dTok"> Show tokens</label><label class="check-inline small"><input type="checkbox" id="dGrid"> Grid</label>
       <select class="input" id="dSnap" style="width:110px" aria-label="Snap">${opt(1 / 16, 'Snap 1/16"', snap)}${opt(1 / 32, 'Snap 1/32"', snap)}${opt(1 / 64, 'Snap 1/64"', snap)}${opt(0, 'No snap', snap)}</select>
       <div class="seg" id="dZoom"><button data-z="fit" class="on">Fit</button><button data-z="1">100%</button><button data-z="1.5">150%</button></div></div>

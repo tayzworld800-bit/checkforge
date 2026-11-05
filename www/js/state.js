@@ -107,10 +107,13 @@ function seedAccounts() {
   return [
     { id: uid('acct'), type: 'business', label: 'Operating', ownerName: 'Coastline Builders LLC', address1: '1820 Shadowridge Dr, Suite 4', address2: 'Vista, CA 92081', phone: '(760) 555-0142',
       bankName: 'Pacific Harbor Bank', bankAddress: 'Vista Branch · Vista, CA', routing: '122000247', account: '004417820193', fractional: '90-4024/1220', nextCheck: 1043,
-      logo: '', signature: { mode: 'typed', image: '', text: 'J. Rivera', font: 'Allura' }, defaultTemplate: null, color: '#1f6f5c' },
+      logo: '', signature: { mode: 'typed', image: '', text: 'J. Rivera', font: 'Allura' }, defaultTemplate: null, color: '#1f6f5c', kind: 'checking', openingBalance: 24500, openingDate: `${new Date().getFullYear()}-01-01` },
     { id: uid('acct'), type: 'personal', label: 'Household', ownerName: 'Jordan & Alex Rivera', address1: '455 Hillside Terrace', address2: 'Vista, CA 92084', phone: '',
       bankName: 'North County Credit Union', bankAddress: 'San Diego, CA', routing: '322271627', account: '7730018842', fractional: '90-7162/3222', nextCheck: 2187,
-      logo: '', signature: { mode: 'typed', image: '', text: 'Jordan Rivera', font: 'HomemadeApple' }, defaultTemplate: null, color: '#3a5a9b' },
+      logo: '', signature: { mode: 'typed', image: '', text: 'Jordan Rivera', font: 'HomemadeApple' }, defaultTemplate: null, color: '#3a5a9b', kind: 'checking', openingBalance: 6200, openingDate: `${new Date().getFullYear()}-01-01` },
+    { id: uid('acct'), kind: 'savings', type: 'business', label: 'Tax reserve', ownerName: 'Coastline Builders LLC', bankName: 'Pacific Harbor Bank', account: '004417820551', openingBalance: 8000, openingDate: `${new Date().getFullYear()}-01-01`, color: '#1f6f5c' },
+    { id: uid('acct'), kind: 'credit', type: 'business', label: 'Business Visa', ownerName: 'Coastline Builders LLC', bankName: 'Pacific Harbor Bank', account: '4417', openingBalance: 0, openingDate: `${new Date().getFullYear()}-01-01`, creditLimit: 15000, color: '#8a5a1f' },
+    { id: uid('acct'), kind: 'cash', type: 'business', label: 'Petty cash', ownerName: 'Coastline Builders LLC', bankName: '', account: '', openingBalance: 300, openingDate: `${new Date().getFullYear()}-01-01`, color: '#55606b' },
   ];
 }
 
@@ -126,6 +129,16 @@ function seedChecks(accts) {
   }
   return out;
 }
+
+export const ACCOUNT_KINDS = [
+  { id: 'checking', name: 'Checking', icon: 'landmark', group: 'Bank accounts', liability: false, checks: true },
+  { id: 'savings', name: 'Savings', icon: 'piggy-bank', group: 'Bank accounts', liability: false },
+  { id: 'credit', name: 'Credit card', icon: 'credit-card', group: 'Credit cards', liability: true },
+  { id: 'cash', name: 'Cash', icon: 'wallet', group: 'Cash', liability: false },
+  { id: 'loan', name: 'Loan / line of credit', icon: 'hand-coins', group: 'Loans', liability: true },
+];
+export const kindOf = (a) => ACCOUNT_KINDS.find((k) => k.id === (a?.kind || 'checking')) || ACCOUNT_KINDS[0];
+export const checkingAccounts = () => S.accounts.filter((a) => (a.kind || 'checking') === 'checking');
 
 export const SCHEDULE_C = [
   { id: 'inc_sales', name: 'Sales & services', type: 'income', line: '1' },
@@ -172,6 +185,7 @@ export const S = {
   ],
   categories: SCHEDULE_C.map((c) => ({ id: c.id, name: c.name, type: c.type, line: c.line })),
   transactions: [],
+  transfers: [],
   customers: [
     { id: uid('cus'), name: 'Harbor View HOA', email: 'board@harborviewhoa.org', address: '12 Harbor View Ln\nOceanside, CA 92054' },
     { id: uid('cus'), name: 'Lena Ortiz', email: 'lena.ortiz@example.com', address: '908 Palomar Ave\nVista, CA 92083' },
@@ -211,7 +225,7 @@ function seedBooks() {
   ];
   for (const [m, d, type, amount, party, cat, method] of extra) {
     if (new Date(y, m - 1, d) > now) continue;
-    S.transactions.push({ id: uid('tx'), date: mk(m, d), type, amount, party, categoryId: cat, accountId: S.accounts[0].id, method, checkId: null, memo: '' });
+    S.transactions.push({ id: uid('tx'), date: mk(m, d), type, amount, party, categoryId: cat, accountId: method === 'card' && type === 'expense' ? S.accounts[3].id : S.accounts[0].id, method, checkId: null, memo: '' });
   }
   S.invoices = [
     { id: uid('inv'), number: 'INV-1031', customerId: S.customers[0].id, date: mk(Math.max(1, now.getMonth()), 3), due: mk(now.getMonth() + 1, 3), items: [{ desc: 'Clubhouse deck repair — labor', qty: 32, rate: 95 }, { desc: 'Materials', qty: 1, rate: 2860 }], taxRate: 0, status: 'sent', paidDate: '' },
@@ -219,6 +233,10 @@ function seedBooks() {
   ];
   S.mileage = [{ id: uid('mi'), date: mk(3, 10), miles: 412, purpose: 'Job sites — March' }, { id: uid('mi'), date: mk(8, 31), miles: 538, purpose: 'Job sites — August' }];
   S.tax.businessName = S.accounts[0].ownerName;
+  for (const [m, d, amt, from, to, memo] of [[6, 1, 4000, 0, 3, 'Card payment'], [4, 15, 6000, 0, 2, 'Set aside for taxes'], [9, 15, 6000, 0, 2, 'Set aside for taxes']]) {
+    if (new Date(y, m - 1, d) > now) continue;
+    S.transfers.push({ id: uid('xfer'), date: mk(m, d), amount: amt, fromId: S.accounts[from].id, toId: S.accounts[to].id, memo });
+  }
 }
 
 const listeners = new Set();
@@ -265,10 +283,13 @@ export async function restoreNative() {
 }
 export const serialize = () => ({ app: 'CheckForge', version: 1, savedAt: new Date().toISOString(),
   accounts: S.accounts, templates: S.templates, checks: S.checks, payees: S.payees, printers: S.printers, activePrinterId: S.activePrinterId,
-  categories: S.categories, transactions: S.transactions, customers: S.customers, invoices: S.invoices, mileage: S.mileage, tax: S.tax });
+  categories: S.categories, transactions: S.transactions, customers: S.customers, invoices: S.invoices, mileage: S.mileage, transfers: S.transfers, tax: S.tax });
 export function applyWorkspace(w) {
   if (!w || w.app !== 'CheckForge') throw new Error('Not a CheckForge workspace file');
-  for (const k of ['accounts', 'templates', 'checks', 'payees', 'printers', 'categories', 'transactions', 'customers', 'invoices', 'mileage']) if (Array.isArray(w[k])) S[k] = w[k];
+  for (const k of ['accounts', 'templates', 'checks', 'payees', 'printers', 'categories', 'transactions', 'customers', 'invoices', 'mileage', 'transfers']) if (Array.isArray(w[k])) S[k] = w[k];
+  if (!Array.isArray(w.transfers)) S.transfers = [];
+  for (const a of S.accounts) if (!a.kind) a.kind = 'checking';
+  const ids = new Set(S.accounts.map((a) => a.id)); S.transfers = S.transfers.filter((x) => ids.has(x.fromId) && ids.has(x.toId));
   if (w.tax) S.tax = { ...S.tax, ...w.tax };
   S.activePrinterId = w.activePrinterId || S.printers[0]?.id;
   S.dirty = false;

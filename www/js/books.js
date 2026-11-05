@@ -1,5 +1,5 @@
 // QuickBooks-style bookkeeping: transactions, invoices, vendors/customers, reports.
-import { S, emit, API, catById } from './state.js';
+import { S, emit, API, catById, getAccount, kindOf } from './state.js';
 import { esc, money, uid, fmtDate, todayISO, downloadBlob } from './util.js';
 import { icons, ic, toast, modal, confirmDialog, opt, bindInputs } from './ui.js';
 import { yearSummary, monthly, arSummary, vendors1099, inYear } from './ledger.js';
@@ -38,16 +38,16 @@ export function docPage({ title, subtitle = '', blocks = [], footer = '' }) {
 function wrap(s, n) { const out = []; for (const para of String(s).split('\n')) { let line = ''; for (const w of para.split(' ')) { if ((line + ' ' + w).trim().length > n) { out.push(line); line = w; } else line = (line + ' ' + w).trim(); } out.push(line); } return out; }
 
 // ================= Transactions =================
-export function renderTransactions(v) {
-  const f = { q: '', type: '', cat: '', year: String(S.tax.year), uncat: false };
+export function renderTransactions(v, param) {
+  const f = { q: '', type: '', cat: '', year: String(S.tax.year), uncat: false, acct: S.accounts.some((a) => a.id === param) ? param : '' };
   const draw = () => {
-    const list = S.transactions.filter((t) => (!f.year || inYear(t.date, f.year)) && (!f.type || t.type === f.type) && (!f.cat || t.categoryId === f.cat) && (!f.uncat || !t.categoryId) && (!f.q || `${t.party} ${t.memo}`.toLowerCase().includes(f.q.toLowerCase())))
+    const list = S.transactions.filter((t) => (!f.year || inYear(t.date, f.year)) && (!f.type || t.type === f.type) && (!f.cat || t.categoryId === f.cat) && (!f.uncat || !t.categoryId) && (!f.acct || t.accountId === f.acct) && (!f.q || `${t.party} ${t.memo}`.toLowerCase().includes(f.q.toLowerCase())))
       .sort((a, b) => b.date.localeCompare(a.date));
     const inc = list.filter((t) => t.type === 'income').reduce((s, t) => s + +t.amount, 0), exp = list.filter((t) => t.type === 'expense').reduce((s, t) => s + +t.amount, 0);
     const uncat = S.transactions.filter((t) => !t.categoryId).length;
     v.querySelector('#txBody').innerHTML = list.map((t) => `<tr data-id="${t.id}"><td>${fmtDate(t.date)}</td><td><div style="font-weight:600">${esc(t.party)}</div>${t.memo ? `<div class="xs muted">${esc(t.memo)}</div>` : ''}</td>
       <td><select class="input sm" data-cat="${t.id}" style="min-width:170px;${t.categoryId ? '' : 'border-color:var(--warn)'}">${catOptions(t.categoryId, t.type)}</select>${t.aiReason ? `<div class="xs muted" style="margin-top:3px">${ic('sparkles')} ${esc(t.aiReason)}</div>` : ''}</td>
-      <td class="xs">${esc((METHODS.find((m) => m[0] === t.method) || [, t.method])[1])}${t.checkId ? ' · from check' : ''}</td>
+      <td class="xs">${esc((METHODS.find((m) => m[0] === t.method) || [, t.method])[1])}${t.checkId ? ' · from check' : ''}<div class="muted">${esc(getAccount(t.accountId)?.label || '')}</div></td>
       <td class="num" style="color:${t.type === 'income' ? 'var(--accent)' : 'inherit'}">${t.type === 'income' ? '+' : '−'}$${money(t.amount)}</td>
       <td style="white-space:nowrap"><button class="btn sm ghost" data-edit="${t.id}" aria-label="Edit">${ic('pencil')}</button><button class="btn sm ghost" data-del="${t.id}" aria-label="Delete">${ic('trash-2')}</button></td></tr>`).join('') || `<tr><td colspan="6" class="empty">No transactions match.</td></tr>`;
     v.querySelector('#txSum').innerHTML = `${list.length} shown · in <strong>$${money(inc)}</strong> · out <strong>$${money(exp)}</strong>`;
@@ -63,26 +63,32 @@ export function renderTransactions(v) {
   <div class="card"><div class="card-h" style="flex-wrap:wrap;gap:8px">
     <div class="hstack" style="flex-wrap:wrap">
       <input class="input sm" placeholder="Search payee or memo" id="fQ" style="width:200px">
+      <select class="input sm" id="fA">${opt('', 'All accounts', f.acct)}${S.accounts.map((a) => opt(a.id, a.label, f.acct)).join('')}</select>
       <select class="input sm" id="fY">${opt('', 'All years', f.year)}${years.map((y) => opt(y, y, f.year)).join('')}</select>
       <select class="input sm" id="fT">${opt('', 'Income & expenses', '')}${opt('income', 'Income', '')}${opt('expense', 'Expenses', '')}</select>
       <select class="input sm" id="fC">${catOptions('')}</select>
       <label class="check-inline xs"><input type="checkbox" id="fU"> Uncategorized only</label>
     </div><span class="xs muted" id="txSum"></span></div>
-    <div class="table-wrap"><table class="t"><thead><tr><th>Date</th><th>Payee / payer</th><th>Category</th><th>Method</th><th class="num">Amount</th><th></th></tr></thead><tbody id="txBody"></tbody></table></div></div>`;
+    <div class="table-wrap"><table class="t"><thead><tr><th>Date</th><th>Payee / payer</th><th>Category</th><th>Method / account</th><th class="num">Amount</th><th></th></tr></thead><tbody id="txBody"></tbody></table></div></div>`;
   v.querySelector('#fC').options[0].text = 'All categories';
   v.querySelector('#fQ').oninput = (e) => { f.q = e.target.value; draw(); };
+  v.querySelector('#fA').onchange = (e) => { f.acct = e.target.value; draw(); };
   v.querySelector('#fY').onchange = (e) => { f.year = e.target.value; draw(); };
   v.querySelector('#fT').onchange = (e) => { f.type = e.target.value; draw(); };
   v.querySelector('#fC').onchange = (e) => { f.cat = e.target.value; draw(); };
   v.querySelector('#fU').onchange = (e) => { f.uncat = e.target.checked; draw(); };
   v.querySelector('#txAdd').onclick = () => txDialog(null, draw);
   v.querySelector('#txCsv').onclick = () => downloadCSV([['Date', 'Type', 'Payee', 'Category', 'Schedule C line', 'Method', 'Amount', 'Memo'], ...S.transactions.map((t) => [t.date, t.type, t.party, catById(t.categoryId)?.name || '', catById(t.categoryId)?.line || '', t.method, (+t.amount).toFixed(2), t.memo])], 'checkforge-transactions.csv');
-  v.querySelector('#txImp').onchange = async (e) => { const file = e.target.files[0]; if (!file) return; const n = importBankCSV(await file.text()); toast(n ? `Imported ${n} transactions` : 'No rows recognized — need Date, Description and Amount columns'); draw(); };
+  v.querySelector('#txImp').onchange = async (e) => { const file = e.target.files[0]; if (!file) return; const text = await file.text(); e.target.value = '';
+    const close = modal({ title: 'Import bank CSV', body: `<p class="small muted" style="margin-top:0">${esc(file.name)} — which account is this statement from?</p><label class="field"><span>Account</span><select class="input" id="impA">${S.accounts.map((a) => opt(a.id, `${a.label} · ${kindOf(a).name}`, f.acct || S.accounts[0].id)).join('')}</select></label><label class="field" style="margin-top:10px"><span>Amount signs in this file</span><select class="input" id="impS"><option value="in">Positive = money in, negative = money out (most bank exports)</option><option value="charge">Positive = charge/expense, negative = payment/refund (many card exports)</option></select></label>`,
+      foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="impGo">Import</button>`,
+      onMount: (m) => (m.querySelector('#impGo').onclick = () => { const acc = getAccount(m.querySelector('#impA').value); const n = importBankCSV(text, acc, m.querySelector('#impS').value === 'charge'); close(); toast(n ? `Imported ${n} transactions into ${acc.label}` : 'No rows recognized — need Date, Description and Amount columns'); draw(); }) }); };
   v.querySelector('#aiCat').onclick = () => aiCategorize(draw);
   draw();
 }
 
-function importBankCSV(text) {
+function importBankCSV(text, acc = S.accounts[0], posCharge = false) {
+  const liab = kindOf(acc).liability;
   const rows = text.trim().split(/\r?\n/).map((l) => (l.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || []).map((c) => c.replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"').trim()));
   const head = rows.shift().map((h) => h.toLowerCase());
   const col = (...k) => head.findIndex((h) => k.some((x) => h.includes(x)));
@@ -93,7 +99,7 @@ function importBankCSV(text) {
     let amt = iA >= 0 ? parseFloat((r[iA] || '').replace(/[$,]/g, '')) : (parseFloat((r[iCr] || '0').replace(/[$,]/g, '')) || 0) - (parseFloat((r[iDr] || '0').replace(/[$,]/g, '')) || 0);
     if (!amt || isNaN(amt)) continue;
     const d = new Date(r[iD]); if (isNaN(d)) continue;
-    S.transactions.push({ id: uid('tx'), date: d.toISOString().slice(0, 10), type: amt > 0 ? 'income' : 'expense', amount: Math.abs(amt), party: r[iP], categoryId: '', accountId: S.accounts[0]?.id, method: 'ach', checkId: null, memo: 'Imported' }); n++;
+    S.transactions.push({ id: uid('tx'), date: d.toISOString().slice(0, 10), type: (posCharge ? amt < 0 : amt > 0) ? 'income' : 'expense', amount: Math.abs(amt), party: r[iP], categoryId: '', accountId: acc?.id, method: liab ? 'card' : 'ach', checkId: null, memo: 'Imported' }); n++;
   }
   if (n) emit(); return n;
 }
@@ -121,7 +127,7 @@ function txDialog(tx, after) {
     <label class="field"><span>Payee / payer</span><input class="input" data-k="party" list="partyList"><datalist id="partyList">${[...S.payees, ...S.customers].map((p) => `<option value="${esc(p.name)}">`).join('')}</datalist></label>
     <label class="field"><span>Category</span><select class="input" data-k="categoryId" id="tCat"></select></label>
     <div class="row2"><label class="field"><span>Method</span><select class="input" data-k="method">${METHODS.map(([k, l]) => opt(k, l, t.method)).join('')}</select></label>
-    <label class="field"><span>Account</span><select class="input" data-k="accountId">${S.accounts.map((a) => opt(a.id, a.label, t.accountId)).join('')}</select></label></div>
+    <label class="field"><span>Account</span><select class="input" data-k="accountId">${S.accounts.map((a) => opt(a.id, `${a.label} · ${kindOf(a).name}`, t.accountId)).join('')}</select></label></div>
     <label class="field"><span>Memo</span><input class="input" data-k="memo"></label></div>`,
     foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="tSave">Save</button>`,
     onMount: (root) => {

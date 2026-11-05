@@ -212,3 +212,16 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .steps { flex-wrap: wrap; }
 .write-split { grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); }
 @media (max-width: 900px) { .write-split { grid-template-columns: minmax(0,1fr); } }
+.section-title { font-size: var(--text-sm, 0.95rem); font-weight: 700; margin: 6px 0 10px; letter-spacing: .01em; }
+.acct-ic { width: 32px; height: 32px; border-radius: 8px; display: inline-grid; place-items: center; color: #fff; flex: none; }
+.acct-ic svg { width: 17px; height: 17px; }
+.acct-bal { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.meter { height: 6px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; }
+.kind-pick { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 14px; cursor: pointer; font: inherit; color: inherit; }
+.kind-pick:hover { border-color: var(--accent); }
+.kind-pick > svg { width: 22px; height: 22px; color: var(--accent); flex: none; margin-top: 2px; }
+.chip svg { width: 14px; height: 14px; vertical-align: -2px; }
+.acct-ic.sm { width: 26px; height: 26px; border-radius: 7px; } .acct-ic.sm svg { width: 14px; height: 14px; }
+.acct-row { border: 0; background: transparent; padding: 2px 0; cursor: pointer; font: inherit; color: inherit; width: 100%; flex-wrap: nowrap; }
+.acct-row:hover { color: var(--accent); }

@@ -1,4 +1,4 @@
-import { S, emit, getAccount, getTemplate, activePrinter, newDraft } from './state.js';
+import { S, emit, getAccount, getTemplate, activePrinter, newDraft , checkingAccounts } from './state.js';
 import { renderCheck, buildContext, micrString, micrPreviewText } from './render.js';
 import { esc, money, uid, amountToWords, validRouting, todayISO } from './util.js';
 import { icons, ic, toast, opt, bindInputs } from './ui.js';
@@ -31,14 +31,14 @@ function record(d, acct, tpl) {
 }
 
 export function renderWrite(v) {
-  if (!S.draft) S.draft = newDraft(S.accounts[0]?.id);
+  if (!S.draft) S.draft = newDraft(checkingAccounts()[0]?.id);
   const d = S.draft; d.lineItems = d.lineItems || []; d.categoryId = d.categoryId ?? '';
   const expenseCats = S.categories.filter((c) => c.type === 'expense');
   v.innerHTML = header('Write a check', 'Fill it in, preview it at real size, then print or download a PDF.',
     `<span class="pill" id="wBatchPill" style="display:none"></span><button class="btn" id="wBatchPrint" style="display:none">${ic('layers')} Print batch</button>`) + `
   <div class="split write-split">
     <div class="card"><div class="card-b stack">
-      <div class="row2"><label class="field"><span>From account</span><select class="input" data-k="accountId">${S.accounts.map((a) => opt(a.id, `${a.label} · ${a.bankName}`, d.accountId)).join('')}</select></label>
+      <div class="row2"><label class="field"><span>From account</span><select class="input" data-k="accountId">${checkingAccounts().map((a) => opt(a.id, `${a.label} · ${a.bankName}`, d.accountId)).join('')}</select></label>
         <label class="field"><span>Check design</span><select class="input" data-k="templateId">${S.templates.map((t) => opt(t.id, t.name, d.templateId)).join('')}</select></label></div>
       <div class="row2"><label class="field"><span>Check number</span><input class="input mono" data-k="number" inputmode="numeric"></label><label class="field"><span>Date</span><input class="input" type="date" data-k="date"></label></div>
       <label class="field"><span>Pay to the order of</span><input class="input" data-k="payee" list="wPayees" placeholder="Payee name" autocomplete="off"></label>
@@ -64,7 +64,7 @@ export function renderWrite(v) {
       <div class="card"><div class="card-b small stack" style="gap:6px"><div class="lbl">MICR line preview (E-13B)</div><div class="micr-preview" id="wMicr"></div><div class="hint" id="wMicrHint"></div></div></div>
     </div>
   </div>`;
-  const acct = () => getAccount(d.accountId) || S.accounts[0];
+  const acct = () => getAccount(d.accountId) || checkingAccounts()[0];
   const tpl = () => getTemplate(d.templateId) || S.templates[0];
   const fillSlots = () => { const t = tpl(); v.querySelector('#wSlot').innerHTML = (t.slots || []).map((s, i) => opt(i, `${s.label} (${s.y}" from top)`, d.slot)).join(''); v.querySelector('#wStub').style.display = t.format === 'biz-voucher' ? '' : 'none'; };
   const drawItems = () => {
