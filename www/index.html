@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>CheckForge — Check printing & small-business books</title>
+  <meta name="description" content="Design and print bank-ready checks with MICR, run your small-business books, and get AI help with taxes." />
+  <meta name="theme-color" content="#17211d" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://api.fontshare.com" />
+  <link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/app.css" />
+  <script>window.CF_API = "__PORT_8000__";</script>
+  <script src="vendor/jspdf.umd.min.js"></script>
+  <script src="vendor/svg2pdf.umd.min.js"></script>
+  <script src="vendor/lucide.min.js"></script>
+</head>
+<body>
+  <div class="mobile-bar">
+    <div class="brand">CheckForge</div>
+    <button class="btn ghost icon" id="menuBtn" aria-label="Open menu" style="color:#fff"><i data-lucide="menu"></i></button>
+  </div>
+  <div class="shell">
+    <aside class="side" id="side">
+      <div class="brand">CheckForge <small>Books</small></div>
+      <nav class="nav" id="nav" aria-label="Main"></nav>
+      <div class="side-foot" id="saveState"></div>
+    </aside>
+    <main class="main" id="view" tabindex="-1"></main>
+  </div>
+  <div class="print-root" id="printRoot"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

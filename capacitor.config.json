@@ -1,0 +1,8 @@
+{
+  "appId": "com.checkforge.app",
+  "appName": "CheckForge",
+  "webDir": "www",
+  "server": { "iosScheme": "capacitor" },
+  "ios": { "contentInset": "always", "limitsNavigationsToAppBoundDomains": false },
+  "plugins": { "Preferences": { "group": "CheckForge" } }
+}

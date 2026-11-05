@@ -1,0 +1,1 @@
+{ "name": "CheckForge", "short_name": "CheckForge", "description": "Check printing with MICR, small-business books, and AI tax help.", "start_url": "./index.html", "display": "standalone", "background_color": "#f3f1ea", "theme_color": "#17211d", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }] }
