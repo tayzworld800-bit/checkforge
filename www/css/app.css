@@ -225,3 +225,10 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .acct-ic.sm { width: 26px; height: 26px; border-radius: 7px; } .acct-ic.sm svg { width: 14px; height: 14px; }
 .acct-row { border: 0; background: transparent; padding: 2px 0; cursor: pointer; font: inherit; color: inherit; width: 100%; flex-wrap: nowrap; }
 .acct-row:hover { color: var(--accent); }
+.notice { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; background: #fbf4e4; border: 1px solid #ecd9ac; font-size: var(--text-sm, .9rem); }
+.notice > svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: #9a6b12; }
+.risk { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 9px; font-size: var(--text-xs, .82rem); line-height: 1.45; }
+.risk > svg { width: 17px; height: 17px; flex: none; margin-top: 1px; }
+.risk.block { background: #fbeceb; color: #7d2620; } .risk.verify { background: #fbf4e4; color: #6d4c0c; } .risk.ok { background: #e9f3ee; color: #1d5a49; }
+details.card > summary { list-style: none; } details.card > summary::-webkit-details-marker { display: none; }
+details.card[open] > summary { border-bottom: 1px solid var(--line); } details.card:not([open]) > summary { border-bottom: 0; }

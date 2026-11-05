@@ -40,3 +40,21 @@ npx cap sync ios
 
 ## Android
 Run `npx cap add android && npx cap open android`. Build a signed AAB in Android Studio and upload it to Google Play Console (one-time $25 fee).
+
+## ACH payments (pay vendors, collect from customers)
+
+How it works today: CheckForge builds a Nacha-format bank file (validated before download). The user uploads it to their bank's ACH / cash-management portal. No third-party provider is needed.
+
+Before a user can send a real file:
+1. Their bank must approve them for ACH origination (they sign an ACH Origination Agreement).
+2. The bank provides the Company ID, Immediate Origin/Destination and ODFI routing values, entered under ACH payments > ACH settings. Demo values are preloaded and flagged.
+
+Built-in safeguards (aligned with the 2026 Nacha fraud-monitoring rules):
+- Blocks: missing or invalid routing numbers, debits without customer authorization, non-banking days (Fed holidays included), past dates, same-day limit, and bank details that were previously returned.
+- Verify-by-phone checkboxes: new bank details, details changed in the last 30 days, unusually large amounts, possible duplicates.
+- $0 prenote option that holds the real payment for 3 banking days.
+- Printable debit authorization forms, return recording with R-codes (R01–R85), and a file report with a second-person approval line.
+
+Before App Store launch:
+- Encrypt bank account numbers at rest (or store only a provider token) and sync them only over TLS.
+- Optional one-tap sending: connect a provider (Moov, Dwolla or Stripe ACH). This requires the business's own provider account and API key, plus that provider's KYC/KYB onboarding.

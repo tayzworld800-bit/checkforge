@@ -91,6 +91,13 @@ export function downloadBlob(blob, name) {
   if (CP && /pdf/.test(blob.type || name)) {
     const r = new FileReader(); r.onload = () => CP.printPDF({ data: String(r.result).split(',')[1], jobName: name }).catch(() => {}); r.readAsDataURL(blob); return;
   }
+  // Native app, other files (e.g. ACH bank files, CSV): save to cache and open the share sheet (Files, AirDrop, email to your bank portal).
+  const P = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins;
+  if (P?.Filesystem && P?.Share) {
+    const r = new FileReader();
+    r.onload = async () => { try { const f = await P.Filesystem.writeFile({ path: name, data: String(r.result).split(',')[1], directory: 'CACHE' }); await P.Share.share({ title: name, url: f.uri }); } catch (e) {} };
+    r.readAsDataURL(blob); return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click();

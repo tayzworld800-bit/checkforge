@@ -4,7 +4,8 @@ import { esc, money, uid, fmtDate, todayISO, downloadBlob } from './util.js';
 import { icons, ic, toast, modal, confirmDialog, opt, bindInputs } from './ui.js';
 import { yearSummary, monthly, arSummary, vendors1099, inYear } from './ledger.js';
 import { pagesPDF } from './pdf.js';
-import { header } from './app.js';
+import { header, go } from './app.js';
+import { bankDialog } from './ach.js';
 
 const catOptions = (sel, type) => `<option value="">— Uncategorized —</option>` + ['income', 'expense'].filter((t) => !type || t === type).map((t) => `<optgroup label="${t === 'income' ? 'Income' : 'Expenses'}">${S.categories.filter((c) => c.type === t).map((c) => opt(c.id, `${c.name}${c.line ? ` · line ${c.line}` : ''}`, sel)).join('')}</optgroup>`).join('');
 const METHODS = [['check', 'Check'], ['ach', 'Bank / ACH'], ['card', 'Card / PayPal (1099-K)'], ['cash', 'Cash']];
@@ -158,12 +159,13 @@ export function renderInvoices(v) {
     ${[...S.invoices].sort((a, b) => b.date.localeCompare(a.date)).map((i) => { const c = S.customers.find((x) => x.id === i.customerId); const od = i.status === 'sent' && i.due < todayISO();
       return `<tr><td style="font-weight:600">${esc(i.number)}</td><td>${esc(c?.name || '—')}</td><td>${fmtDate(i.date)}</td><td>${fmtDate(i.due)}</td><td class="num">$${money(invTotal(i))}</td>
       <td><span class="pill ${i.status === 'paid' ? 'green' : od ? 'red' : i.status === 'sent' ? 'blue' : ''}">${od ? 'overdue' : i.status}</span></td>
-      <td style="white-space:nowrap"><button class="btn sm ghost" data-pdf="${i.id}">${ic('file-down')} PDF</button>${i.status !== 'paid' ? `<button class="btn sm ghost" data-paid="${i.id}">${ic('circle-check')} Paid</button>` : ''}<button class="btn sm ghost" data-ed="${i.id}" aria-label="Edit">${ic('pencil')}</button></td></tr>`; }).join('') || `<tr><td colspan="7" class="empty">No invoices yet.</td></tr>`}
+      <td style="white-space:nowrap"><button class="btn sm ghost" data-pdf="${i.id}">${ic('file-down')} PDF</button>${i.status !== 'paid' ? `<button class="btn sm ghost" data-paid="${i.id}">${ic('circle-check')} Paid</button><button class="btn sm ghost" data-achc="${i.id}">${ic('landmark')} Collect by ACH</button>` : ''}<button class="btn sm ghost" data-ed="${i.id}" aria-label="Edit">${ic('pencil')}</button></td></tr>`; }).join('') || `<tr><td colspan="7" class="empty">No invoices yet.</td></tr>`}
     </tbody></table></div></div>`;
     v.querySelector('#invNew').onclick = () => invoiceDialog(null, draw);
     v.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => invoiceDialog(S.invoices.find((x) => x.id === b.dataset.ed), draw)));
     v.querySelectorAll('[data-pdf]').forEach((b) => (b.onclick = () => invoicePDF(S.invoices.find((x) => x.id === b.dataset.pdf))));
     v.querySelectorAll('[data-paid]').forEach((b) => (b.onclick = () => markPaid(S.invoices.find((x) => x.id === b.dataset.paid), draw)));
+    v.querySelectorAll('[data-achc]').forEach((b) => (b.onclick = () => go('ach', 'collect-' + b.dataset.achc)));
     icons();
   };
   draw();
@@ -238,13 +240,15 @@ export function renderContacts(v) {
     <div class="card"><div class="table-wrap"><table class="t">${tab === 'vendors' ? `<thead><tr><th>Vendor</th><th>Entity type</th><th>W-9</th><th>1099</th><th class="num">Paid ${S.tax.year}</th><th></th></tr></thead><tbody>
       ${S.payees.map((p) => { const s = v1099[p.name.toLowerCase()]; return `<tr><td><div style="font-weight:600">${esc(p.name)}</div><div class="xs muted">${esc((p.address || '').replace(/\n/g, ', '))}</div></td><td class="small">${esc((ENTITY.find((e) => e[0] === p.entity) || [, '—'])[1])}</td>
         <td>${p.w9 ? '<span class="pill green">on file</span>' : '<span class="pill amber">missing</span>'}</td><td>${s?.needs ? '<span class="pill amber">1099-NEC due</span>' : p.is1099 ? '<span class="pill">tracking</span>' : '<span class="muted xs">—</span>'}</td>
-        <td class="num">$${money(s?.total || 0)}</td><td><button class="btn sm ghost" data-ed="${p.id}" aria-label="Edit">${ic('pencil')}</button></td></tr>`; }).join('')}</tbody>`
+        <td class="num">$${money(s?.total || 0)}</td><td style="white-space:nowrap"><button class="btn sm ghost" data-bank="${p.id}">${ic('landmark')} ${p.bank?.account ? 'ACH ····' + esc(String(p.bank.account).slice(-4)) : 'Add bank'}</button>${p.bank?.account ? `<button class="btn sm ghost" data-payach="${p.id}">${ic('send')} Pay</button>` : ''}<button class="btn sm ghost" data-ed="${p.id}" aria-label="Edit">${ic('pencil')}</button></td></tr>`; }).join('')}</tbody>`
       : `<thead><tr><th>Customer</th><th>Email</th><th class="num">Open</th><th class="num">Paid ${S.tax.year}</th><th></th></tr></thead><tbody>
       ${S.customers.map((c) => { const inv = S.invoices.filter((i) => i.customerId === c.id); return `<tr><td><div style="font-weight:600">${esc(c.name)}</div><div class="xs muted">${esc((c.address || '').replace(/\n/g, ', '))}</div></td><td class="small">${esc(c.email || '')}</td>
         <td class="num">$${money(inv.filter((i) => i.status === 'sent').reduce((s, i) => s + invTotal(i), 0))}</td><td class="num">$${money(S.transactions.filter((t) => t.type === 'income' && t.party === c.name && inYear(t.date, S.tax.year)).reduce((s, t) => s + +t.amount, 0))}</td>
-        <td><button class="btn sm ghost" data-ed="${c.id}" aria-label="Edit">${ic('pencil')}</button></td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">No customers yet.</td></tr>'}</tbody>`}</table></div></div>`;
+        <td style="white-space:nowrap"><button class="btn sm ghost" data-bank="${c.id}">${ic('landmark')} ${c.bank?.account ? (c.bank.auth?.on ? 'ACH authorized' : 'ACH · no auth') : 'Add bank'}</button><button class="btn sm ghost" data-ed="${c.id}" aria-label="Edit">${ic('pencil')}</button></td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">No customers yet.</td></tr>'}</tbody>`}</table></div></div>`;
     v.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; draw(); }));
     v.querySelector('#cAdd').onclick = () => contactDialog(tab === 'vendors' ? 'vendor' : 'customer', null, draw);
+    v.querySelectorAll('[data-bank]').forEach((b) => (b.onclick = () => bankDialog((tab === 'vendors' ? S.payees : S.customers).find((x) => x.id === b.dataset.bank), tab === 'vendors' ? 'vendor' : 'customer', draw)));
+    v.querySelectorAll('[data-payach]').forEach((b) => (b.onclick = () => go('ach', 'pay-' + b.dataset.payach)));
     v.querySelectorAll('[data-ed]').forEach((b) => (b.onclick = () => contactDialog(tab === 'vendors' ? 'vendor' : 'customer', (tab === 'vendors' ? S.payees : S.customers).find((x) => x.id === b.dataset.ed), draw)));
     icons();
   };

@@ -11,12 +11,13 @@ import { renderDesigner } from './designer.js';
 import { renderScan } from './scan.js';
 import { renderTransactions, renderInvoices, renderContacts, renderReports } from './books.js';
 import { renderTax, renderAssistant } from './tax.js';
+import { renderACH } from './ach.js';
 
 API.base = (window.CF_API || '').replace(/\/$/, '');
 
 const NAV = [
   ['', [['dashboard', 'layout-dashboard', 'Dashboard'], ['accounts', 'wallet', 'Accounts']]],
-  ['Checks', [['write', 'pen-line', 'Write a check'], ['register', 'list-checks', 'Check register'], ['templates', 'layout-template', 'Check designs'], ['scan', 'scan-line', 'Scan a check']]],
+  ['Payments', [['write', 'pen-line', 'Write a check'], ['ach', 'send', 'ACH payments'], ['register', 'list-checks', 'Check register'], ['templates', 'layout-template', 'Check designs'], ['scan', 'scan-line', 'Scan a check']]],
   ['Books', [['transactions', 'arrow-left-right', 'Transactions'], ['invoices', 'file-text', 'Invoices'], ['contacts', 'users', 'Vendors & customers'], ['reports', 'chart-column', 'Reports']]],
   ['Taxes', [['tax', 'landmark', 'Tax center'], ['assistant', 'sparkles', 'AI tax assistant']]],
   ['Setup', [['printer', 'printer', 'Printer setup'], ['data', 'hard-drive', 'Data & backup']]],
@@ -43,7 +44,7 @@ function draw() {
   const v = document.getElementById('view');
   const views = { dashboard: renderDashboard, write: renderWrite, register: renderRegister, templates: renderTemplates, designer: renderDesigner, scan: renderScan,
     transactions: renderTransactions, invoices: renderInvoices, contacts: renderContacts, reports: renderReports, tax: renderTax, assistant: renderAssistant,
-    accounts: renderAccounts, printer: renderPrinter, data: renderData };
+    accounts: renderAccounts, ach: renderACH, printer: renderPrinter, data: renderData };
   const fn = views[route] || renderDashboard;
   v.innerHTML = '';
   cleanup = fn(v, param) || null;

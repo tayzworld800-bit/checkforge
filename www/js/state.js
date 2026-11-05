@@ -186,6 +186,7 @@ export const S = {
   categories: SCHEDULE_C.map((c) => ({ id: c.id, name: c.name, type: c.type, line: c.line })),
   transactions: [],
   transfers: [],
+  ach: { payments: [], batches: [], fileSeq: {} },
   customers: [
     { id: uid('cus'), name: 'Harbor View HOA', email: 'board@harborviewhoa.org', address: '12 Harbor View Ln\nOceanside, CA 92054' },
     { id: uid('cus'), name: 'Lena Ortiz', email: 'lena.ortiz@example.com', address: '908 Palomar Ave\nVista, CA 92083' },
@@ -237,6 +238,11 @@ function seedBooks() {
     if (new Date(y, m - 1, d) > now) continue;
     S.transfers.push({ id: uid('xfer'), date: mk(m, d), amount: amt, fromId: S.accounts[from].id, toId: S.accounts[to].id, memo });
   }
+  // ACH demo: Operating is set up with sample (non-bank) values; two vendors and one customer have bank details.
+  S.accounts[0].ach = { enabled: true, demo: true, companyName: 'COASTLINE BUILDE', companyId: '1871234567', immOrigin: '1871234567', immOriginName: 'COASTLINE BUILDERS LLC', immDest: '122000247', immDestName: 'PACIFIC HARBOR BANK', odfi: '12200024', balanced: false, sameDay: true, dailyLimit: 50000 };
+  const rp = S.payees.find((p) => p.name === 'Rancho Plumbing'); if (rp) rp.bank = { routing: '322271627', account: '5512004471', acctType: 'checking', holder: 'business', changedAt: new Date(y - 1, 5, 1).toISOString() };
+  const ae = S.payees.find((p) => p.name === 'Avery Electric'); if (ae) ae.bank = { routing: '121000358', account: '33018820', acctType: 'checking', holder: 'business', changedAt: new Date(now - 3 * 864e5).toISOString() };
+  const lo = S.customers.find((c) => c.name === 'Lena Ortiz'); if (lo) lo.bank = { routing: '322271627', account: '889900112', acctType: 'checking', holder: 'individual', auth: { on: true, date: mk(2, 1), method: 'signed' } };
 }
 
 const listeners = new Set();
@@ -283,11 +289,12 @@ export async function restoreNative() {
 }
 export const serialize = () => ({ app: 'CheckForge', version: 1, savedAt: new Date().toISOString(),
   accounts: S.accounts, templates: S.templates, checks: S.checks, payees: S.payees, printers: S.printers, activePrinterId: S.activePrinterId,
-  categories: S.categories, transactions: S.transactions, customers: S.customers, invoices: S.invoices, mileage: S.mileage, transfers: S.transfers, tax: S.tax });
+  categories: S.categories, transactions: S.transactions, customers: S.customers, invoices: S.invoices, mileage: S.mileage, transfers: S.transfers, ach: S.ach, tax: S.tax });
 export function applyWorkspace(w) {
   if (!w || w.app !== 'CheckForge') throw new Error('Not a CheckForge workspace file');
   for (const k of ['accounts', 'templates', 'checks', 'payees', 'printers', 'categories', 'transactions', 'customers', 'invoices', 'mileage', 'transfers']) if (Array.isArray(w[k])) S[k] = w[k];
   if (!Array.isArray(w.transfers)) S.transfers = [];
+  S.ach = w.ach && Array.isArray(w.ach.payments) ? { batches: [], fileSeq: {}, ...w.ach } : { payments: [], batches: [], fileSeq: {} };
   for (const a of S.accounts) if (!a.kind) a.kind = 'checking';
   const ids = new Set(S.accounts.map((a) => a.id)); S.transfers = S.transfers.filter((x) => ids.has(x.fromId) && ids.has(x.toId));
   if (w.tax) S.tax = { ...S.tax, ...w.tax };
