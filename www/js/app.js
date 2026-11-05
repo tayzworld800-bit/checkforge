@@ -74,7 +74,7 @@ function renderDashboard(v) {
   v.innerHTML = header('Dashboard', `${esc(S.tax.businessName || 'Your business')} · ${S.tax.year} year to date`,
     `<button class="btn" data-go="invoices">${ic('file-plus')} New invoice</button><button class="btn primary" data-go="write">${ic('pen-line')} Write a check</button>`) + `
   <div class="grid g4" style="margin-bottom:16px">
-    <div class="card kpi"><div class="label">Net profit</div><div class="value">$${money(sum.net)}</div><div class="delta">Schedule C line 31 estimate</div></div>
+    <div class="card kpi"><div class="label">Net profit</div><div class="value">$${money(sum.net)}</div><div class="delta">${(()=>{const mi=sum.mileageDed||0;const oth=sum.income-sum.expenses-mi-sum.net;const parts=[];if(mi>=0.005)parts.push(`− $${money(mi)} mileage`);if(Math.abs(oth)>=0.005)parts.push(`${oth>0?'−':'+'} $${money(Math.abs(oth))} tax adj. (meals 50%, etc.)`);return parts.length?`Income − expenses ${parts.join(' ')}`:'Income − expenses (Sch. C line 31)';})()}</div></div>
     <div class="card kpi"><div class="label">Income</div><div class="value">$${money(sum.income)}</div><div class="delta">${sum.tx.filter((t) => t.type === 'income').length} deposits</div></div>
     <div class="card kpi"><div class="label">Expenses</div><div class="value">$${money(sum.expenses)}</div><div class="delta">${sum.uncategorized ? `<span style="color:var(--warn)">${sum.uncategorized} uncategorized</span>` : 'All categorized'}</div></div>
     <div class="card kpi"><div class="label">Est. federal tax left</div><div class="value">$${money(est.remaining)}</div><div class="delta">SE tax + income tax at ${S.tax.incomeRate}%</div></div>
