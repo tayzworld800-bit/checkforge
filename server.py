@@ -35,7 +35,7 @@ def health():
 def get_ws(req: Request):
     row = db.execute("SELECT data FROM workspaces WHERE visitor=?", [visitor(req)]).fetchone()
     if not row:
-        return JSONResponse({"app": None}, status_code=404)
+        return JSONResponse({"app": None})
     return JSONResponse(json.loads(row[0]))
 
 
