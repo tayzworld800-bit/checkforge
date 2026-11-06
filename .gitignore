@@ -1,5 +1,5 @@
 node_modules/
 ios/
-android/
+
 *.db
 __pycache__/

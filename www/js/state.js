@@ -265,20 +265,21 @@ export function newDraft(accountId) {
 // In the native app build (Capacitor), the Preferences plugin is used automatically when present.
 const native = () => window.Capacitor?.Plugins?.Preferences;
 let persistTimer = null;
-export const API = { base: '' };
+export const API = { base: '', remote: false };
+let _apiFetch = null; export const setApiFetch = (f) => { _apiFetch = f; };
 let remoteTimer = null;
 function persist() {
-  if (API.base && API.base.indexOf('__PORT') !== 0) {
+  if (API.remote && _apiFetch) {
     clearTimeout(remoteTimer);
-    remoteTimer = setTimeout(() => fetch(API.base + '/api/workspace', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(serialize()) }).then((r) => { if (r.ok) { S.dirty = false; S.savedAt = Date.now(); listeners.forEach((fn) => fn('saved')); } }).catch(() => {}), 700);
+    remoteTimer = setTimeout(() => _apiFetch('/api/workspace', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(serialize()) }).then((r) => { if (r.ok) { S.dirty = false; S.savedAt = Date.now(); listeners.forEach((fn) => fn('saved')); } }).catch(() => {}), 700);
   }
   const P = native(); if (!P) return;
   clearTimeout(persistTimer);
   persistTimer = setTimeout(() => P.set({ key: 'checkforge.workspace', value: JSON.stringify(serialize()) }), 400);
 }
 export async function restoreRemote() {
-  if (!API.base || API.base.indexOf('__PORT') === 0) return false;
-  try { const r = await fetch(API.base + '/api/workspace'); if (!r.ok) return false; const w = await r.json(); if (w && w.app) { applyWorkspace(w); return true; } } catch (e) {}
+  if (!API.remote || !_apiFetch) return false;
+  try { const r = await _apiFetch('/api/workspace'); if (!r.ok) return false; const w = await r.json(); if (w && w.app) { applyWorkspace(w); return true; } } catch (e) {}
   return false;
 }
 export async function restoreNative() {
@@ -301,4 +302,16 @@ export function applyWorkspace(w) {
   S.activePrinterId = w.activePrinterId || S.printers[0]?.id;
   S.dirty = false;
   listeners.forEach((fn) => fn('import'));
+}
+
+// Start a brand-new business with empty books (keeps check designs, categories and printer setup).
+export function startFresh(businessName = '') {
+  const t = S.templates[0];
+  S.accounts = [{ id: uid('acct'), type: 'business', label: 'Checking', ownerName: businessName, address1: '', address2: '', phone: '', bankName: '', bankAddress: '',
+    routing: '', account: '', fractional: '', nextCheck: 1001, logo: '', signature: { mode: 'typed', image: '', text: '', font: 'Allura' },
+    defaultTemplate: t?.id || null, color: '#1f6f5c', kind: 'checking', openingBalance: 0, openingDate: todayISO() }];
+  for (const k of ['checks', 'payees', 'transactions', 'transfers', 'customers', 'invoices', 'mileage']) S[k] = [];
+  S.ach = { payments: [], batches: [], fileSeq: {} };
+  S.tax = { ...S.tax, businessName, ein: '', estPaid: [0, 0, 0, 0] };
+  S.draft = null;
 }

@@ -12,6 +12,9 @@ import { renderScan } from './scan.js';
 import { renderTransactions, renderInvoices, renderContacts, renderReports } from './books.js';
 import { renderTax, renderAssistant } from './tax.js';
 import { renderACH } from './ach.js';
+import { AUTH, apiFetch, detectServer, authRequest, signOut, deleteAccount } from './auth.js';
+import { setApiFetch, startFresh } from './state.js';
+setApiFetch(apiFetch);
 
 API.base = (window.CF_API || '').replace(/\/$/, '');
 
@@ -34,7 +37,7 @@ function drawNav() {
 }
 function drawSave() {
   const el = document.getElementById('saveState');
-  const remote = API.base && API.base.indexOf('__PORT') !== 0;
+  const remote = API.remote;
   el.innerHTML = remote ? `<span class="save-dot ${S.dirty ? 'pending' : ''}"></span>${S.dirty ? 'Saving…' : 'All changes saved'}` : `<span class="save-dot pending"></span>Local session — back up from Data & backup`;
 }
 
@@ -413,17 +416,27 @@ function renderPrinter(v) {
 
 // ---------- Data ----------
 function renderData(v) {
-  const remote = API.base && API.base.indexOf('__PORT') !== 0;
+  const remote = API.remote;
   v.innerHTML = header('Data & backup', 'Your workspace: accounts, designs, checks, books and settings.') + `
   <div class="grid g2"><div class="card"><div class="card-h"><h3>Backup</h3></div><div class="card-b stack">
     <div class="banner ${remote ? 'ok' : 'warn'}">${ic(remote ? 'cloud' : 'triangle-alert')}<div>${remote ? 'Changes save automatically to this device\'s workspace on the CheckForge server.' : 'Running without a server — download a backup before closing this tab.'}</div></div>
     <div class="hstack"><button class="btn primary" id="dExp">${ic('download')} Download backup (.checkforge)</button><label class="btn">${ic('upload')} Restore backup<input type="file" accept=".checkforge,.json,application/json" hidden id="dImp"></label></div>
     <p class="hint">Backups include logos, signatures and scanned templates. Keep them somewhere private — they contain bank account numbers.</p>
   </div></div>
+  ${AUTH.mode === 'required' ? `<div class="card"><div class="card-h"><h3>Your account</h3></div><div class="card-b stack">
+    <div class="small">Signed in as <strong>${esc(AUTH.email || '')}</strong></div>
+    <div class="hstack"><button class="btn" id="dOut">${ic('log-out')} Sign out</button><button class="btn danger" id="dDel">${ic('trash-2')} Delete account & data</button></div>
+    <p class="hint">Deleting removes your account and everything stored on the CheckForge server. Download a backup first if you want to keep a copy.</p></div></div>` : `<div class="card"><div class="card-h"><h3>Cloud data</h3></div><div class="card-b stack">
+    <button class="btn danger" id="dDel">${ic('trash-2')} Delete my cloud data</button><p class="hint">Removes this device's workspace from the CheckForge server.</p></div></div>`}
   <div class="card"><div class="card-h"><h3>Fonts & licensing</h3></div><div class="card-b small stack" style="gap:8px">
     <div>MICR line uses <strong>GnuMICR</strong> (E-13B), GPL-licensed by Eric Sandeen — license and source are bundled in <code>fonts/</code>. Before selling the app, license a commercial E-13B font for embedding.</div>
     <div>Check text fonts are SIL Open Font License families (Franklin, Baskerville, Garamond, Playfair, Cinzel, Courier Prime, script signatures).</div></div></div></div>`;
   v.querySelector('#dExp').onclick = () => downloadBlob(new Blob([JSON.stringify(serialize())], { type: 'application/json' }), `checkforge-${new Date().toISOString().slice(0, 10)}.checkforge`);
+  const out = v.querySelector('#dOut'); if (out) out.onclick = async () => { await signOut(); location.reload(); };
+  const del = v.querySelector('#dDel'); if (del) del.onclick = async () => {
+    if (!(await confirmDialog('Delete everything?', 'This permanently deletes your CheckForge account and all data stored on the server. This cannot be undone.', 'Delete permanently', true))) return;
+    try { if (AUTH.mode === 'required') await deleteAccount(); else { const r = await apiFetch('/api/account', { method: 'DELETE' }); if (!r.ok) throw new Error('Could not delete. Try again.'); } toast('Deleted'); setTimeout(() => location.reload(), 600); } catch (e) { toast(e.message); }
+  };
   v.querySelector('#dImp').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { applyWorkspace(JSON.parse(await f.text())); emit('import'); toast('Backup restored'); } catch (err) { toast(err.message); } };
 }
 
@@ -432,7 +445,56 @@ function renderData(v) {
   document.getElementById('menuBtn').onclick = () => document.getElementById('side').classList.toggle('open');
   const h = (location.hash || '').slice(1); if (h) { const [r, p] = h.split('/'); route = r; param = p || null; }
   await injectFontFaces();
-  (await restoreNative()) || (await restoreRemote());
-  S.dirty = false;
-  draw();
+  await detectServer();
+  window.addEventListener('cf-signed-out', () => { AUTH.signedIn = false; authScreen(); });
+  if (AUTH.mode === 'required' && !AUTH.signedIn) return authScreen();
+  await afterSignIn(false);
 })();
+
+async function afterSignIn(isNew, businessName) {
+  if (isNew === 'fresh') startFresh(businessName);
+  else { (await restoreNative()) || (await restoreRemote()); }
+  document.querySelector('.shell').style.display = ''; document.querySelector('.mobile-bar').style.display = '';
+  document.getElementById('authScreen')?.remove();
+  if (isNew) emit('signup'); else S.dirty = false;
+  draw();
+}
+
+// Full-screen sign-in / create-account screen (only when the server requires accounts).
+function authScreen() {
+  document.querySelector('.shell').style.display = 'none'; document.querySelector('.mobile-bar').style.display = 'none';
+  document.getElementById('authScreen')?.remove();
+  let mode = 'login';
+  const el = document.createElement('div'); el.id = 'authScreen'; el.className = 'auth-wrap';
+  document.body.appendChild(el);
+  const paint = () => {
+    el.innerHTML = `<form class="auth-card card" novalidate>
+      <div class="auth-brand">${ic('pen-line')} CheckForge</div>
+      <h1>${mode === 'login' ? 'Sign in' : 'Create your account'}</h1>
+      <p class="hint">${mode === 'login' ? 'Checks, books, ACH and tax help for your business.' : 'Your books are private to your account.'}</p>
+      ${mode === 'signup' ? `<label class="field"><span>Business name</span><input class="input" id="aBiz" autocomplete="organization" placeholder="e.g. Coastline Builders LLC"></label>` : ''}
+      <label class="field"><span>Email</span><input class="input" id="aEmail" type="email" autocomplete="email" required></label>
+      <label class="field"><span>Password</span><input class="input" id="aPw" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required minlength="10"></label>
+      ${mode === 'signup' ? `<div class="field"><span>Start with</span><div class="auth-choice">
+        <label><input type="radio" name="aStart" value="fresh" checked> <span><strong>Empty books</strong><small>Start with your own business</small></span></label>
+        <label><input type="radio" name="aStart" value="demo"> <span><strong>Sample business</strong><small>Explore with demo data</small></span></label></div></div>` : ''}
+      <div class="auth-err" id="aErr" role="alert"></div>
+      <button class="btn primary" type="submit" id="aGo">${mode === 'login' ? 'Sign in' : 'Create account'}</button>
+      <button class="btn ghost" type="button" id="aSwitch">${mode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}</button>
+      <p class="hint" style="text-align:center"><a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
+    </form>`;
+    icons(el);
+    el.querySelector('#aSwitch').onclick = () => { mode = mode === 'login' ? 'signup' : 'login'; paint(); };
+    el.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const err = el.querySelector('#aErr'); const btn = el.querySelector('#aGo'); err.textContent = ''; btn.disabled = true;
+      try {
+        await authRequest(mode, el.querySelector('#aEmail').value, el.querySelector('#aPw').value);
+        if (mode === 'signup') { const start = el.querySelector('[name=aStart]:checked')?.value; await afterSignIn(start === 'fresh' ? 'fresh' : 'demo', el.querySelector('#aBiz')?.value.trim() || ''); }
+        else await afterSignIn(false);
+      } catch (x) { err.textContent = x.message; btn.disabled = false; }
+    };
+    el.querySelector('#aEmail').focus();
+  };
+  paint();
+}

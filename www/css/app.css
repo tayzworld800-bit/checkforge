@@ -232,3 +232,17 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .risk.block { background: #fbeceb; color: #7d2620; } .risk.verify { background: #fbf4e4; color: #6d4c0c; } .risk.ok { background: #e9f3ee; color: #1d5a49; }
 details.card > summary { list-style: none; } details.card > summary::-webkit-details-marker { display: none; }
 details.card[open] > summary { border-bottom: 1px solid var(--line); } details.card:not([open]) > summary { border-bottom: 0; }
+.auth-wrap { min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: var(--bg, #f3f1ea); }
+.auth-card { width: 100%; max-width: 400px; padding: 28px; display: flex; flex-direction: column; gap: 14px; }
+.auth-card h1 { font-size: 1.5rem; margin: 0; }
+.auth-card .hint { margin: -6px 0 0; }
+.auth-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--accent, #1d6b57); }
+.auth-brand svg { width: 20px; height: 20px; }
+.auth-err { color: #9b2c22; font-size: .88rem; min-height: 1.2em; }
+.auth-card .btn { justify-content: center; width: 100%; }
+.auth-card .input { height: 42px; font-size: 1rem; }
+.auth-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.auth-choice label { display: flex; gap: 8px; align-items: flex-start; padding: 10px; border: 1px solid var(--line-strong); border-radius: 9px; cursor: pointer; font-size: var(--text-sm); }
+.auth-choice label:has(input:checked) { border-color: var(--accent, #1d6b57); background: #eef5f1; }
+.auth-choice input { margin-top: 3px; accent-color: #1d6b57; }
+.auth-choice span { display: flex; flex-direction: column; gap: 2px; } .auth-choice small { color: var(--muted); font-size: var(--text-xs); }

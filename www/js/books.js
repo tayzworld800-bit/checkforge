@@ -1,3 +1,4 @@
+import { apiFetch } from './auth.js';
 // QuickBooks-style bookkeeping: transactions, invoices, vendors/customers, reports.
 import { S, emit, API, catById, getAccount, kindOf } from './state.js';
 import { esc, money, uid, fmtDate, todayISO, downloadBlob } from './util.js';
@@ -108,10 +109,10 @@ function importBankCSV(text, acc = S.accounts[0], posCharge = false) {
 async function aiCategorize(after) {
   const todo = S.transactions.filter((t) => !t.categoryId).slice(0, 60);
   if (!todo.length) return toast('Everything is already categorized');
-  if (!API.base || API.base.startsWith('__PORT')) return toast('AI needs the CheckForge server — run the hosted version');
+  if (!API.remote) return toast('AI needs the CheckForge server — sign in to the online version');
   const btn = document.getElementById('aiCat'); btn.disabled = true; btn.innerHTML = `${ic('loader')} Categorizing…`; icons();
   try {
-    const r = await fetch(API.base + '/api/ai/categorize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ categories: S.categories, transactions: todo.map((t) => ({ id: t.id, type: t.type, party: t.party, amount: t.amount, memo: t.memo })) }) });
+    const r = await apiFetch('/api/ai/categorize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ categories: S.categories, transactions: todo.map((t) => ({ id: t.id, type: t.type, party: t.party, amount: t.amount, memo: t.memo })) }) });
     if (!r.ok) throw new Error(r.status);
     const { results } = await r.json(); let n = 0;
     for (const res of results || []) { const t = S.transactions.find((x) => x.id === res.id); if (t && catById(res.categoryId)) { t.categoryId = res.categoryId; t.aiReason = res.reason || 'Suggested by AI'; n++; } }

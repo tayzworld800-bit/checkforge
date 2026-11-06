@@ -1,17 +1,5 @@
-INFO:     Started server process [4904]
+INFO:     Started server process [9756]
 INFO:     Waiting for application startup.
 INFO:     Application startup complete.
 INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
-INFO:     127.0.0.1:50806 - "GET /api/workspace HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50820 - "POST /api/ai/chat HTTP/1.1" 200 OK
-INFO:     169.254.0.22:49598 - "GET /api/workspace HTTP/1.1" 200 OK
-INFO:     169.254.0.22:38934 - "GET /api/workspace HTTP/1.1" 200 OK
-INFO:     169.254.0.22:38950 - "GET /api/workspace HTTP/1.1" 200 OK
-INFO:     169.254.0.22:38954 - "GET /api/workspace HTTP/1.1" 200 OK
-INFO:     169.254.0.22:33028 - "GET /api/workspace HTTP/1.1" 200 OK
-INFO:     127.0.0.1:58836 - "GET /api/workspace HTTP/1.1" 200 OK
-INFO:     127.0.0.1:58848 - "PUT /api/workspace HTTP/1.1" 200 OK
-INFO:     127.0.0.1:58848 - "PUT /api/workspace HTTP/1.1" 200 OK
-INFO:     127.0.0.1:58848 - "PUT /api/workspace HTTP/1.1" 200 OK
-INFO:     127.0.0.1:34140 - "GET /api/workspace HTTP/1.1" 200 OK
-INFO:     169.254.0.22:60076 - "GET /api/workspace HTTP/1.1" 200 OK
+INFO:     127.0.0.1:41598 - "POST /api/ai/chat HTTP/1.1" 200 OK

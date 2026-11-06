@@ -1,3 +1,4 @@
+import { apiFetch } from './auth.js';
 // Tax center (Schedule C, SE tax, quarterly estimates, 1099-NEC, mileage) + AI tax assistant.
 import { S, emit, API } from './state.js';
 import { esc, money, uid, fmtDate, todayISO, downloadBlob } from './util.js';
@@ -148,8 +149,8 @@ export function renderAssistant(v, param) {
     q = (q || '').trim(); if (!q || busy) return;
     busy = true; chat.messages.push({ role: 'user', content: q }); v.querySelector('#aIn').value = ''; drawLog(true);
     try {
-      if (!API.base || API.base.startsWith('__PORT')) throw new Error('offline');
-      const r = await fetch(API.base + '/api/ai/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: chat.messages, snapshot: snapshot() }) });
+      if (!API.remote) throw new Error('offline');
+      const r = await apiFetch('/api/ai/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: chat.messages, snapshot: snapshot() }) });
       if (!r.ok) throw new Error(r.status);
       const { reply } = await r.json(); chat.messages.push({ role: 'assistant', content: reply || 'Sorry — I could not generate an answer.' });
     } catch (e) { chat.messages.push({ role: 'assistant', content: e.message === 'offline' ? 'The AI assistant needs the CheckForge server. Open the hosted version of the app to chat.' : 'Something went wrong reaching the AI. Please try again in a moment.' }); }
