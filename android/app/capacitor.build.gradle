@@ -9,10 +9,12 @@ android {
 
 apply from: "../capacitor-cordova-android-plugins/cordova.variables.gradle"
 dependencies {
-    implementation project(':capacitor-preferences')
+    implementation project(':capacitor-community-admob')
     implementation project(':capacitor-camera')
     implementation project(':capacitor-filesystem')
+    implementation project(':capacitor-preferences')
     implementation project(':capacitor-share')
+    implementation project(':capgo-native-purchases')
 
 }
 
