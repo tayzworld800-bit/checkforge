@@ -23,7 +23,7 @@ const NAV = [
   ['Payments', [['write', 'pen-line', 'Write a check'], ['ach', 'send', 'ACH payments'], ['register', 'list-checks', 'Check register'], ['templates', 'layout-template', 'Check designs'], ['scan', 'scan-line', 'Scan a check']]],
   ['Books', [['transactions', 'arrow-left-right', 'Transactions'], ['invoices', 'file-text', 'Invoices'], ['contacts', 'users', 'Vendors & customers'], ['reports', 'chart-column', 'Reports']]],
   ['Taxes', [['tax', 'landmark', 'Tax center'], ['assistant', 'sparkles', 'AI tax assistant']]],
-  ['Setup', [['printer', 'printer', 'Printer setup'], ['data', 'hard-drive', 'Data & backup']]],
+  ['Setup', [['printer', 'printer', 'Printer setup'], ['data', 'hard-drive', 'Data & backup'], ['about', 'info', 'About']]],
 ];
 
 let route = 'dashboard', param = null, cleanup = null;
@@ -47,7 +47,7 @@ function draw() {
   const v = document.getElementById('view');
   const views = { dashboard: renderDashboard, write: renderWrite, register: renderRegister, templates: renderTemplates, designer: renderDesigner, scan: renderScan,
     transactions: renderTransactions, invoices: renderInvoices, contacts: renderContacts, reports: renderReports, tax: renderTax, assistant: renderAssistant,
-    accounts: renderAccounts, ach: renderACH, printer: renderPrinter, data: renderData };
+    accounts: renderAccounts, ach: renderACH, printer: renderPrinter, data: renderData, about: renderAbout };
   const fn = views[route] || renderDashboard;
   v.innerHTML = '';
   cleanup = fn(v, param) || null;
@@ -412,6 +412,31 @@ function renderPrinter(v) {
     };
   };
   drawP();
+}
+
+// ---------- About ----------
+function renderAbout(v) {
+  const built = [['scan-line', 'Bank-grade MICR', 'E-13B check printing with per-printer calibration down to a hundredth of an inch.'],
+    ['send', 'ACH from scratch', 'A Nacha file engine with fraud checks, prenotes and return handling, written line by line.'],
+    ['sparkles', 'AI tax engine', 'An assistant that reads your real books and answers in plain English.'],
+    ['smartphone', 'Web + Android', 'One codebase that runs in the browser and ships to Google Play.']];
+  v.innerHTML = header('About', 'The story behind CheckForge.') + `
+  <section class="card about-hero">
+    <div class="about-photo"><img src="img/founder.jpg" alt="Portrait of the founder of CheckForge" width="572" height="687" loading="lazy"></div>
+    <div class="about-copy">
+      <div class="about-kicker">Founder &amp; lead engineer</div>
+      <h2>Built by someone who speaks fluent code.</h2>
+      <p>I'm a software builder out of Vista, California, and I see every problem as code waiting to be written. When I watched small businesses overpay for slow, bloated accounting software, I didn't complain about it. I engineered the replacement.</p>
+      <p>CheckForge is that answer. I built the whole stack myself: bank-ready MICR check printing, a full set of books, ACH payments, and an AI tax assistant, all in one fast app at a price a startup can afford.</p>
+      <p>My rule is simple: if a tool costs too much or works too slowly, build a better one.</p>
+      <div class="about-tags"><span>Full-stack</span><span>Fintech</span><span>AI</span><span>Mobile</span></div>
+    </div>
+  </section>
+  <h3 class="section-title">What I built into CheckForge</h3>
+  <div class="grid g4 about-built">${built.map(([i, t, d]) => `<div class="card"><div class="card-b stack" style="gap:8px">${ic(i)}<strong>${t}</strong><span class="small muted">${d}</span></div></div>`).join('')}</div>
+  <div class="card"><div class="card-b hstack" style="justify-content:space-between">
+    <span class="small">CheckForge 1.0 · Made in Vista, CA</span>
+    <a class="btn ghost" href="privacy.html" target="_blank" rel="noopener">${ic('shield')} Privacy policy</a></div></div>`;
 }
 
 // ---------- Data ----------

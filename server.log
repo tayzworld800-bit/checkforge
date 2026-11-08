@@ -3,3 +3,5 @@ INFO:     Waiting for application startup.
 INFO:     Application startup complete.
 INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
 INFO:     127.0.0.1:41598 - "POST /api/ai/chat HTTP/1.1" 200 OK
+INFO:     169.254.0.22:55410 - "GET /api/me HTTP/1.1" 200 OK
+INFO:     169.254.0.22:55416 - "GET /api/workspace HTTP/1.1" 200 OK
