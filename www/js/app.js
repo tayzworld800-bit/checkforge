@@ -14,6 +14,7 @@ import { renderTax, renderAssistant } from './tax.js';
 import { renderACH } from './ach.js';
 import { AUTH, apiFetch, detectServer, authRequest, signOut, deleteAccount } from './auth.js';
 import { setApiFetch, startFresh } from './state.js';
+import { PLAN, isPro, loadPlan, onPlanChange, allow, adSlot, usage, buyPro, setTestPlan, restorePurchases, manageSubscription } from './plan.js';
 setApiFetch(apiFetch);
 
 API.base = (window.CF_API || '').replace(/\/$/, '');
@@ -23,7 +24,7 @@ const NAV = [
   ['Payments', [['write', 'pen-line', 'Write a check'], ['ach', 'send', 'ACH payments'], ['register', 'list-checks', 'Check register'], ['templates', 'layout-template', 'Check designs'], ['scan', 'scan-line', 'Scan a check']]],
   ['Books', [['transactions', 'arrow-left-right', 'Transactions'], ['invoices', 'file-text', 'Invoices'], ['contacts', 'users', 'Vendors & customers'], ['reports', 'chart-column', 'Reports']]],
   ['Taxes', [['tax', 'landmark', 'Tax center'], ['assistant', 'sparkles', 'AI tax assistant']]],
-  ['Setup', [['printer', 'printer', 'Printer setup'], ['data', 'hard-drive', 'Data & backup'], ['about', 'info', 'About']]],
+  ['Setup', [['printer', 'printer', 'Printer setup'], ['data', 'hard-drive', 'Data & backup'], ['pro', 'sparkles', 'Plans & Pro'], ['about', 'info', 'About']]],
 ];
 
 let route = 'dashboard', param = null, cleanup = null;
@@ -38,7 +39,10 @@ function drawNav() {
 function drawSave() {
   const el = document.getElementById('saveState');
   const remote = API.remote;
-  el.innerHTML = remote ? `<span class="save-dot ${S.dirty ? 'pending' : ''}"></span>${S.dirty ? 'Saving…' : 'All changes saved'}` : `<span class="save-dot pending"></span>Local session — back up from Data & backup`;
+  const badge = PLAN.loaded && API.remote ? (isPro() ? `<span class="plan-badge pro">${ic('sparkles')} Pro</span>` : `<button class="plan-badge free" data-go-pro>${ic('sparkles')} Upgrade to Pro</button>`) : '';
+  el.innerHTML = badge + (remote ? `<span class="save-dot ${S.dirty ? 'pending' : ''}"></span>${S.dirty ? 'Saving…' : 'All changes saved'}` : `<span class="save-dot pending"></span>Local session — back up from Data & backup`);
+  el.querySelector('[data-go-pro]')?.addEventListener('click', () => go('pro'));
+  icons();
 }
 
 function draw() {
@@ -47,14 +51,17 @@ function draw() {
   const v = document.getElementById('view');
   const views = { dashboard: renderDashboard, write: renderWrite, register: renderRegister, templates: renderTemplates, designer: renderDesigner, scan: renderScan,
     transactions: renderTransactions, invoices: renderInvoices, contacts: renderContacts, reports: renderReports, tax: renderTax, assistant: renderAssistant,
-    accounts: renderAccounts, ach: renderACH, printer: renderPrinter, data: renderData, about: renderAbout };
+    accounts: renderAccounts, ach: renderACH, printer: renderPrinter, data: renderData, about: renderAbout, pro: renderPro };
   const fn = views[route] || renderDashboard;
   v.innerHTML = '';
   cleanup = fn(v, param) || null;
+  const ad = adSlot(views[route] ? route : 'dashboard'); if (ad) v.insertAdjacentHTML('beforeend', ad);
+  v.querySelectorAll('[data-go-pro]').forEach((b) => b.addEventListener('click', () => go('pro')));
   icons(); drawSave();
   v.scrollTop = 0; window.scrollTo(0, 0);
 }
 subscribe((reason) => { drawSave(); if (reason === 'import') draw(); });
+onPlanChange(() => { drawSave(); if (['pro', 'ach'].includes(route)) draw(); else document.querySelectorAll('.ad-slot').forEach((el) => isPro() && el.remove()); });
 
 // ---------- shared bits ----------
 export function header(title, sub, actions = '') {
@@ -165,9 +172,9 @@ function renderTemplates(v) {
     <div class="meta"><div><div style="font-weight:600">${esc(t.name)}</div><div class="xs muted">${FORMATS[t.format]?.label || 'Custom'} · ${t.w}" × ${t.h}"${t.preprinted ? ' · pre-printed stock' : ''}</div></div>
     <div class="hstack"><button class="btn sm icon" data-dup="${t.id}" aria-label="Duplicate">${ic('copy')}</button><button class="btn sm icon danger" data-del="${t.id}" aria-label="Delete">${ic('trash-2')}</button><button class="btn sm" data-edit="${t.id}">Edit</button></div></div></div>`).join('')}</div>`;
   v.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => go('designer', b.dataset.edit)));
-  v.querySelectorAll('[data-dup]').forEach((b) => (b.onclick = () => { const t = clone(getTemplate(b.dataset.dup)); t.id = uid('tpl'); t.name += ' (copy)'; t.elements.forEach((e) => (e.id = uid('el'))); S.templates.push(t); emit(); renderTemplates(v); icons(); }));
+  v.querySelectorAll('[data-dup]').forEach((b) => (b.onclick = () => { if (!allow('designs')) return; const t = clone(getTemplate(b.dataset.dup)); t.custom = true; t.id = uid('tpl'); t.name += ' (copy)'; t.elements.forEach((e) => (e.id = uid('el'))); S.templates.push(t); emit(); renderTemplates(v); icons(); }));
   v.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => { if (S.templates.length < 2) return toast('Keep at least one design'); if (!(await confirmDialog('Delete design?', 'This cannot be undone.', 'Delete', true))) return; S.templates = S.templates.filter((t) => t.id !== b.dataset.del); emit(); renderTemplates(v); icons(); }));
-  v.querySelector('#tNew').onclick = () => modal({ title: 'New check design', body: `<div class="stack"><label class="field"><span>Name</span><input class="input" id="nName" value="My check"></label>
+  v.querySelector('#tNew').onclick = () => allow('designs') && modal({ title: 'New check design', body: `<div class="stack"><label class="field"><span>Name</span><input class="input" id="nName" value="My check"></label>
     <label class="field"><span>Starting layout</span><select class="input" id="nKind">${opt('biz', 'Business voucher (8.5" × 3.5")')}${opt('biz3', 'Business 3-per-page')}${opt('per', 'Personal wallet (6" × 2.75")')}${opt('blank', 'Blank canvas (custom size)')}</select></label></div>`,
     foot: `<button class="btn" data-close>Cancel</button><button class="btn primary" id="nOk">Create</button>`,
     onMount: (m, close) => { m.querySelector('#nOk').onclick = () => {
@@ -175,7 +182,7 @@ function renderTemplates(v) {
       let t = k === 'per' ? makePersonalTemplate(n) : makeBusinessTemplate(n);
       if (k === 'biz3') { t.format = 'biz-3up'; t.stub.enabled = false; }
       if (k === 'blank') { t.format = 'custom'; t.elements = t.elements.filter((e) => e.kind === 'micr'); t.background.pattern = 'none'; t.border.style = 'none'; t.slots = clone(FORMATS.custom.slots); }
-      S.templates.push(t); emit(); close(); go('designer', t.id);
+      t.custom = true; S.templates.push(t); emit(); close(); go('designer', t.id);
     }; } });
 }
 
@@ -239,6 +246,7 @@ function addAccountPicker(after) {
     onMount: (m) => m.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { close(); accountDialog(null, after, b.dataset.k); })) });
 }
 export function accountDialog(existing, after, kind = 'checking') {
+  if (!existing && kind === 'checking' && !allow('accounts')) return;
   const yr = new Date().getFullYear();
   const a = existing ? clone(existing) : { id: uid('acct'), kind, type: 'business', label: '', ownerName: S.tax.businessName || '', address1: '', address2: '', phone: '', bankName: '', bankAddress: '', routing: '', account: '', fractional: '', nextCheck: 1001, logo: '', signature: { mode: 'none' }, defaultTemplate: S.templates[0].id, openingBalance: 0, openingDate: `${yr}-01-01`, creditLimit: 0, rate: 0, color: '#1f6f5c' };
   if (!a.kind) a.kind = 'checking';
@@ -287,6 +295,7 @@ export function accountDialog(existing, after, kind = 'checking') {
         if (!String(a.label || '').trim()) { a.label = `${a.bankName || kindOf(a).name}${a.account ? ' ' + String(a.account).slice(-4) : ''}`; }
         if (existing && (existing.kind || 'checking') === 'checking' && a.kind !== 'checking' && checkingAccounts().length < 2) return toast('Keep at least one checking account for writing checks');
         if (a.kind === 'checking' && a.routing && !validRouting(a.routing)) toast('Saved — but the routing number fails the check-digit test');
+        if (a.kind === 'checking' && (!existing || (existing.kind || 'checking') !== 'checking') && !allow('accounts')) return;
         const i = S.accounts.findIndex((x) => x.id === a.id); if (i >= 0) S.accounts[i] = a; else S.accounts.push(a);
         emit(); close(); after?.(); toast('Account saved');
       };
@@ -439,6 +448,59 @@ function renderAbout(v) {
     <a class="btn ghost" href="privacy.html" target="_blank" rel="noopener">${ic('shield')} Privacy policy</a></div></div>`;
 }
 
+// ---------- Plans & Pro ----------
+function renderPro(v, param) {
+  let interval = PLAN.interval || 'yearly';
+  const native = !!window.Capacitor?.isNativePlatform?.();
+  const P = PLAN.prices, save = Math.round((1 - P.yearly.amount / (P.monthly.amount * 12)) * 100);
+  const FREE = ['Write and print checks with MICR — 20 a month', '1 checking account', '3 custom or scanned check designs', 'Books, invoices, reports and tax center', '5 AI tax questions a month', 'Shows ads'];
+  const PRO = ['No ads, anywhere', 'Unlimited checks, batches and accounts', 'Unlimited custom and scanned designs', 'ACH payments — pay and collect bank to bank', 'Unlimited AI tax assistant + AI auto-categorizing', 'Priority support'];
+  const paint = () => {
+    const exp = PLAN.expiresAt ? new Date(PLAN.expiresAt * 1000).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '';
+    const price = P[interval];
+    v.innerHTML = header('Plans & Pro', isPro() ? 'Thanks for supporting CheckForge.' : 'Start free. Upgrade when your business needs more.') + `
+    ${param === 'success' && !isPro() ? `<div class="banner ok" style="margin-bottom:16px">${ic('loader')}<div>Payment received — activating Pro. This can take a few seconds.</div></div>` : ''}
+    ${isPro() ? `<div class="card pro-status" style="margin-bottom:16px"><div class="card-b hstack" style="justify-content:space-between;flex-wrap:wrap;gap:12px">
+      <div class="hstack" style="gap:14px"><div class="locked-ic on">${ic('sparkles')}</div><div><div style="font-weight:700;font-size:var(--text-lg)">You're on CheckForge Pro</div>
+      <div class="small muted">${PLAN.interval === 'yearly' ? 'Yearly' : 'Monthly'} plan${exp ? ` · ${PLAN.willRenew === false ? 'ends' : 'renews'} ${exp}` : ''}${PLAN.source === 'test' ? ' · test mode' : PLAN.source === 'google' ? ' · billed by Google Play' : PLAN.source === 'stripe' ? ' · billed by card' : ''}</div></div></div>
+      <button class="btn" id="pManage">${ic('settings')} ${PLAN.source === 'test' ? 'Switch back to Free (test)' : 'Manage subscription'}</button></div></div>` : ''}
+    <div class="seg pro-toggle" role="radiogroup" aria-label="Billing period">
+      <button role="radio" aria-checked="${interval === 'monthly'}" class="${interval === 'monthly' ? 'on' : ''}" data-int="monthly">Monthly</button>
+      <button role="radio" aria-checked="${interval === 'yearly'}" class="${interval === 'yearly' ? 'on' : ''}" data-int="yearly">Yearly <span class="save">Save ${save}%</span></button>
+    </div>
+    <div class="grid g2 plans">
+      <div class="card plan-card"><div class="card-b stack">
+        <div class="plan-name">Free</div><div class="plan-price">$0<small> forever</small></div>
+        <ul class="pro-list">${FREE.map((x) => `<li>${ic(x === 'Shows ads' ? 'megaphone' : 'check')} ${x}</li>`).join('')}</ul>
+        <button class="btn" disabled>${isPro() ? 'Included' : 'Your current plan'}</button>
+      </div></div>
+      <div class="card plan-card pro"><div class="card-b stack">
+        <div class="plan-name">${ic('sparkles')} Pro <span class="pill green">Most popular</span></div>
+        <div class="plan-price">${price.label}<small>/${interval === 'yearly' ? 'year' : 'month'}</small></div>
+        <div class="small muted" style="margin-top:-6px">${interval === 'yearly' ? `Just $${(P.yearly.amount / 12).toFixed(2)} a month, billed yearly` : `Or ${P.yearly.label} a year — save ${save}%`}</div>
+        <ul class="pro-list">${PRO.map((x) => `<li>${ic('check')} ${x}</li>`).join('')}</ul>
+        ${isPro() ? `<button class="btn primary" disabled>${ic('check')} Active</button>` : `<button class="btn primary" id="pBuy">${ic('sparkles')} Upgrade to Pro — ${price.label}/${interval === 'yearly' ? 'yr' : 'mo'}</button>`}
+        <p class="xs muted">Renews automatically at ${price.label}/${interval === 'yearly' ? 'year' : 'month'} until you cancel. ${native ? 'Cancel anytime in Google Play › Subscriptions.' : 'Cancel anytime from this page.'} Prices in USD; tax may apply.</p>
+      </div></div>
+    </div>
+    ${!isPro() ? `<div class="card" style="margin-top:16px"><div class="card-h"><h3>Your free plan this month</h3></div><div class="card-b grid g4 usage">
+      ${usage().map((u) => `<div><div class="xs muted">${u.label}</div><div class="usage-n">${u.used}<small> / ${u.max}</small></div><div class="meter"><i style="width:${Math.min(100, (u.used / Math.max(1, u.max)) * 100)}%" class="${u.used >= u.max ? 'full' : ''}"></i></div></div>`).join('')}
+    </div></div>` : ''}
+    <div class="hstack" style="margin-top:14px;gap:16px;flex-wrap:wrap">
+      ${native ? `<button class="btn ghost sm" id="pRestore">${ic('rotate-ccw')} Restore purchases</button>` : ''}
+      ${PLAN.testMode && !native ? `<span class="xs muted">${ic('flask-conical')} Test mode: payments aren't connected yet, so the upgrade button turns on Pro instantly for testing. No card is charged.</span>` : ''}
+    </div>`;
+    icons();
+    v.querySelectorAll('[data-int]').forEach((b) => (b.onclick = () => { interval = b.dataset.int; paint(); }));
+    const buy = v.querySelector('#pBuy');
+    if (buy) buy.onclick = async () => { buy.disabled = true; try { await buyPro(interval); if (isPro()) toast('Welcome to Pro — ads are gone and limits are lifted'); } catch (e) { toast(e.message || 'Purchase cancelled'); } buy.disabled = false; paint(); };
+    const man = v.querySelector('#pManage'); if (man) man.onclick = async () => { try { await manageSubscription(); paint(); } catch (e) { toast(e.message); } };
+    const rs = v.querySelector('#pRestore'); if (rs) rs.onclick = async () => { try { await restorePurchases(); toast(isPro() ? 'Pro restored' : 'No active subscription found'); paint(); } catch (e) { toast(e.message); } };
+  };
+  paint();
+  if (param === 'success' && !isPro()) { let n = 0; const t = setInterval(async () => { await loadPlan(); if (isPro() || ++n > 10) { clearInterval(t); paint(); } }, 2000); return () => clearInterval(t); }
+}
+
 // ---------- Data ----------
 function renderData(v) {
   const remote = API.remote;
@@ -482,6 +544,7 @@ async function afterSignIn(isNew, businessName) {
   document.querySelector('.shell').style.display = ''; document.querySelector('.mobile-bar').style.display = '';
   document.getElementById('authScreen')?.remove();
   if (isNew) emit('signup'); else S.dirty = false;
+  await loadPlan();
   draw();
 }
 

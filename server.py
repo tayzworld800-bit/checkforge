@@ -22,6 +22,11 @@ db = sqlite3.connect(DB_PATH, check_same_thread=False)
 db.execute("CREATE TABLE IF NOT EXISTS workspaces (visitor TEXT PRIMARY KEY, data TEXT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
 db.execute("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE, pw TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
 db.execute("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT, created_at REAL)")
+# Free / Pro subscriptions. owner = "user:<id>" (signed-in) or the visitor id (preview hosting).
+db.execute("CREATE TABLE IF NOT EXISTS plans (owner TEXT PRIMARY KEY, plan TEXT DEFAULT 'free', source TEXT, interval TEXT, expires_at REAL, "
+           "ref TEXT, customer TEXT, will_renew INTEGER DEFAULT 1, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+db.execute("CREATE TABLE IF NOT EXISTS usage (owner TEXT, month TEXT, ai INTEGER DEFAULT 0, PRIMARY KEY (owner, month))")
+db.execute("CREATE TABLE IF NOT EXISTS purchase_tokens (token TEXT PRIMARY KEY, owner TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
 db.commit()
 
 # AUTH_MODE=visitor -> trust the hosting proxy's x-visitor-id header (Perplexity preview hosting).
@@ -147,6 +152,7 @@ def delete_account(req: Request):
     """Permanently deletes the signed-in user's account and cloud workspace (or this visitor's workspace)."""
     v = visitor(req)
     db.execute("DELETE FROM workspaces WHERE visitor=?", [v])
+    db.execute("DELETE FROM usage WHERE owner=?", [v])
     if v.startswith("user:"):
         uid = v[5:]
         db.execute("DELETE FROM sessions WHERE user_id=?", [uid])
@@ -208,7 +214,10 @@ class ChatIn(BaseModel):
 
 @app.post("/api/ai/chat")
 def ai_chat(body: ChatIn, req: Request):
-    visitor(req)
+    owner = visitor(req)
+    pro = plan_of(owner) == "pro"
+    if not pro and ai_used(owner) >= LIMITS["aiQuestionsPerMonth"]:
+        return JSONResponse({"error": f"You've used your {LIMITS['aiQuestionsPerMonth']} free AI questions this month. Upgrade to Pro for unlimited answers.", "upgrade": True}, status_code=402)
     msgs = [m for m in body.messages if m.get("role") in ("user", "assistant") and m.get("content")][-16:]
     if not msgs or msgs[0]["role"] != "user":
         return {"reply": "Ask me anything about your books or taxes."}
@@ -225,7 +234,9 @@ def ai_chat(body: ChatIn, req: Request):
             if text:
                 break
             print("AI empty:", r.stop_reason, [getattr(b, "type", "?") for b in r.content], flush=True)
-        return {"reply": text}
+        if text and not pro:
+            ai_count(owner)
+        return {"reply": text, "aiUsed": ai_used(owner)}
     except Exception as e:  # noqa: BLE001
         print("AI error:", repr(e)[:1500], flush=True)
         return JSONResponse({"error": f"AI is unavailable right now ({type(e).__name__})."}, status_code=502)
@@ -238,7 +249,8 @@ class CatIn(BaseModel):
 
 @app.post("/api/ai/categorize")
 def ai_categorize(body: CatIn, req: Request):
-    visitor(req)
+    if plan_of(visitor(req)) != "pro":
+        return JSONResponse({"error": "AI auto-categorizing is a Pro feature.", "upgrade": True}, status_code=402)
     cats = "\n".join(f"{c['id']}: {c['name']} (Schedule C line {c.get('line') or 'n/a'})" for c in body.categories)
     txs = "\n".join(f"{t['id']} | {t.get('type')} | {t.get('party')} | ${t.get('amount')} | memo: {t.get('memo') or ''}" for t in body.transactions[:60])
     prompt = (f"Categorize each bookkeeping transaction for a US small business Schedule C. Categories:\n{cats}\n\nTransactions:\n{txs}\n\n"
@@ -254,6 +266,274 @@ def ai_categorize(body: CatIn, req: Request):
     except Exception as e:  # noqa: BLE001
         print("AI error:", repr(e)[:1500], flush=True)
         return JSONResponse({"error": f"AI categorization failed ({type(e).__name__})."}, status_code=502)
+
+
+# ---------------------------------------------------------------- Free / Pro plans
+# Prices shown in the app. The real charge is whatever you set in Google Play Console and Stripe — keep them in sync.
+PRICES = {"monthly": {"amount": 9.99, "label": "$9.99"}, "yearly": {"amount": 79.99, "label": "$79.99"}}
+LIMITS = {"checkingAccounts": 1, "checksPerMonth": 20, "customDesigns": 3, "aiQuestionsPerMonth": 5}
+# Test mode lets you flip an account to Pro without paying. On by default only in preview (visitor) mode — never in production.
+BILLING_TEST = os.environ.get("BILLING_TEST_MODE", "1" if AUTH_MODE == "visitor" else "0") == "1"
+STRIPE_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
+STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+STRIPE_PRICE = {"monthly": os.environ.get("STRIPE_PRICE_MONTHLY", ""), "yearly": os.environ.get("STRIPE_PRICE_YEARLY", "")}
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
+PLAY_PACKAGE = os.environ.get("PLAY_PACKAGE_NAME", "com.checkforge.app")
+PLAY_PRODUCT = os.environ.get("PLAY_PRODUCT_ID", "checkforge_pro")
+GOOGLE_SA = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "")  # the JSON key text of a service account with Play Console "View financial data" access
+
+
+def _month() -> str:
+    return time.strftime("%Y-%m", time.gmtime())
+
+
+def ai_used(owner: str) -> int:
+    row = db.execute("SELECT ai FROM usage WHERE owner=? AND month=?", [owner, _month()]).fetchone()
+    return row[0] if row else 0
+
+
+def ai_count(owner: str):
+    db.execute("INSERT INTO usage (owner, month, ai) VALUES (?, ?, 1) ON CONFLICT(owner, month) DO UPDATE SET ai=ai+1", [owner, _month()])
+    db.commit()
+
+
+def plan_row(owner: str):
+    return db.execute("SELECT plan, source, interval, expires_at, will_renew, customer FROM plans WHERE owner=?", [owner]).fetchone()
+
+
+def plan_of(owner: str) -> str:
+    r = plan_row(owner)
+    if not r or r[0] != "pro":
+        return "free"
+    if r[3] and r[3] + 86400 < time.time():  # one day of slack for renewals that arrive late
+        return "free"
+    return "pro"
+
+
+def set_plan(owner: str, plan: str, source: str, interval: str | None = None, expires_at: float | None = None, ref: str | None = None,
+             customer: str | None = None, will_renew: bool = True):
+    db.execute(
+        "INSERT INTO plans (owner, plan, source, interval, expires_at, ref, customer, will_renew, updated_at) VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) "
+        "ON CONFLICT(owner) DO UPDATE SET plan=excluded.plan, source=excluded.source, interval=excluded.interval, expires_at=excluded.expires_at, "
+        "ref=excluded.ref, customer=COALESCE(excluded.customer, plans.customer), will_renew=excluded.will_renew, updated_at=CURRENT_TIMESTAMP",
+        [owner, plan, source, interval, expires_at, ref, customer, 1 if will_renew else 0])
+    db.commit()
+
+
+def account_hash(owner: str) -> str:
+    """Opaque id sent to Google Play with a purchase so a subscription can only unlock the account that bought it."""
+    return hashlib.sha256(("checkforge:" + owner).encode()).hexdigest()[:40]
+
+
+@app.get("/api/plan")
+def get_plan(req: Request):
+    owner = visitor(req)
+    r = plan_row(owner)
+    p = plan_of(owner)
+    return {"plan": p, "source": r[1] if r and p == "pro" else None, "interval": r[2] if r and p == "pro" else None,
+            "expiresAt": r[3] if r and p == "pro" else None, "willRenew": bool(r[4]) if r and p == "pro" else None,
+            "limits": LIMITS, "prices": PRICES, "aiUsed": ai_used(owner), "testMode": BILLING_TEST,
+            "stripe": bool(STRIPE_KEY and STRIPE_PRICE["monthly"] and STRIPE_PRICE["yearly"]),
+            "play": {"productId": PLAY_PRODUCT, "plans": {"monthly": "monthly", "yearly": "yearly"}, "accountId": account_hash(owner)}}
+
+
+class TestPlanIn(BaseModel):
+    plan: str
+    interval: str = "monthly"
+
+
+@app.post("/api/billing/test")
+def billing_test(body: TestPlanIn, req: Request):
+    if not BILLING_TEST:
+        return JSONResponse({"error": "Test mode is off."}, status_code=403)
+    owner = visitor(req)
+    if body.plan == "pro":
+        days = 365 if body.interval == "yearly" else 30
+        set_plan(owner, "pro", "test", body.interval, time.time() + days * 86400, None)
+    else:
+        set_plan(owner, "free", "test")
+    return get_plan(req)
+
+
+# ---- Stripe (website)
+def _stripe(method: str, path: str, data: dict | None = None):
+    import requests
+    r = requests.request(method, "https://api.stripe.com/v1" + path, auth=(STRIPE_KEY, ""), data=data, timeout=20)
+    j = r.json()
+    if r.status_code >= 400:
+        raise RuntimeError(j.get("error", {}).get("message", "Stripe error"))
+    return j
+
+
+class CheckoutIn(BaseModel):
+    interval: str = "monthly"
+
+
+def _site(req: Request) -> str:
+    return PUBLIC_URL or (req.headers.get("origin") or str(req.base_url)).rstrip("/")
+
+
+@app.post("/api/billing/checkout")
+def billing_checkout(body: CheckoutIn, req: Request):
+    owner = visitor(req)
+    price = STRIPE_PRICE.get(body.interval)
+    if not (STRIPE_KEY and price):
+        return JSONResponse({"error": "Online payments aren't connected yet."}, status_code=503)
+    site = _site(req)
+    data = {"mode": "subscription", "line_items[0][price]": price, "line_items[0][quantity]": 1, "client_reference_id": owner,
+            "metadata[owner]": owner, "subscription_data[metadata][owner]": owner, "allow_promotion_codes": "true",
+            "success_url": site + "/#pro/success", "cancel_url": site + "/#pro"}
+    r = plan_row(owner)
+    if r and r[5]:
+        data["customer"] = r[5]
+    elif owner.startswith("user:"):
+        row = db.execute("SELECT email FROM users WHERE id=?", [owner[5:]]).fetchone()
+        if row:
+            data["customer_email"] = row[0]
+    try:
+        s = _stripe("POST", "/checkout/sessions", data)
+        return {"url": s["url"]}
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": str(e)}, status_code=502)
+
+
+@app.post("/api/billing/portal")
+def billing_portal(req: Request):
+    owner = visitor(req)
+    r = plan_row(owner)
+    if not (STRIPE_KEY and r and r[5]):
+        return JSONResponse({"error": "No online subscription found."}, status_code=404)
+    try:
+        s = _stripe("POST", "/billing_portal/sessions", {"customer": r[5], "return_url": _site(req) + "/#pro"})
+        return {"url": s["url"]}
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"error": str(e)}, status_code=502)
+
+
+def _stripe_sub_sync(sub: dict):
+    owner = (sub.get("metadata") or {}).get("owner")
+    if not owner:
+        return
+    items = (sub.get("items") or {}).get("data") or [{}]
+    end = sub.get("current_period_end") or items[0].get("current_period_end")
+    price_id = (items[0].get("price") or {}).get("id")
+    interval = "yearly" if price_id == STRIPE_PRICE["yearly"] else "monthly"
+    active = sub.get("status") in ("active", "trialing", "past_due")
+    set_plan(owner, "pro" if active else "free", "stripe", interval, float(end) if end else None, sub.get("id"), sub.get("customer"),
+             not sub.get("cancel_at_period_end"))
+
+
+@app.post("/api/billing/stripe-webhook")
+async def stripe_webhook(req: Request):
+    payload = await req.body()
+    sig = dict(kv.split("=", 1) for kv in req.headers.get("stripe-signature", "").split(",") if "=" in kv)
+    expected = hmac.new(STRIPE_WEBHOOK_SECRET.encode(), f"{sig.get('t', '')}.".encode() + payload, hashlib.sha256).hexdigest()
+    if not STRIPE_WEBHOOK_SECRET or not hmac.compare_digest(expected, sig.get("v1", "")) or abs(time.time() - int(sig.get("t", "0") or 0)) > 600:
+        return JSONResponse({"error": "bad signature"}, status_code=400)
+    ev = json.loads(payload)
+    obj = ev.get("data", {}).get("object", {})
+    try:
+        if ev.get("type") == "checkout.session.completed" and obj.get("subscription"):
+            _stripe_sub_sync(_stripe("GET", "/subscriptions/" + obj["subscription"]))
+        elif ev.get("type", "").startswith("customer.subscription."):
+            _stripe_sub_sync(obj)
+    except Exception as e:  # noqa: BLE001
+        print("Stripe webhook error:", repr(e)[:500], flush=True)
+        return JSONResponse({"error": "retry"}, status_code=500)
+    return {"ok": True}
+
+
+# ---- Google Play (Android app)
+_gtoken = {"value": None, "exp": 0}
+
+
+def _google_access_token() -> str:
+    if _gtoken["value"] and _gtoken["exp"] > time.time() + 60:
+        return _gtoken["value"]
+    import base64
+    import requests
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+    sa = json.loads(GOOGLE_SA)
+    b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=")  # noqa: E731
+    now = int(time.time())
+    head = b64(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
+    claim = b64(json.dumps({"iss": sa["client_email"], "scope": "https://www.googleapis.com/auth/androidpublisher",
+                            "aud": "https://oauth2.googleapis.com/token", "iat": now, "exp": now + 3600}).encode())
+    key = serialization.load_pem_private_key(sa["private_key"].encode(), password=None)
+    jwt = head + b"." + claim
+    jwt += b"." + b64(key.sign(jwt, padding.PKCS1v15(), hashes.SHA256()))
+    r = requests.post("https://oauth2.googleapis.com/token", data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": jwt.decode()}, timeout=20)
+    j = r.json()
+    _gtoken.update(value=j["access_token"], exp=now + int(j.get("expires_in", 3600)))
+    return _gtoken["value"]
+
+
+def _play_sync(owner: str, token: str) -> dict:
+    import requests
+    r = requests.get(f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{PLAY_PACKAGE}/purchases/subscriptionsv2/tokens/{token}",
+                     headers={"Authorization": "Bearer " + _google_access_token()}, timeout=20)
+    if r.status_code != 200:
+        raise RuntimeError("Google Play could not verify this purchase.")
+    sub = r.json()
+    acct = (sub.get("externalAccountIdentifiers") or {}).get("obfuscatedExternalAccountId")
+    if acct and acct != account_hash(owner):
+        raise PermissionError("This subscription belongs to a different CheckForge account.")
+    item = next((i for i in sub.get("lineItems", []) if i.get("productId") == PLAY_PRODUCT), None)
+    if not item:
+        raise RuntimeError("That purchase isn't CheckForge Pro.")
+    from datetime import datetime
+    exp = datetime.fromisoformat(item["expiryTime"].replace("Z", "+00:00")).timestamp()
+    state = sub.get("subscriptionState", "")
+    active = state in ("SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD", "SUBSCRIPTION_STATE_CANCELED") and exp > time.time()
+    plan_id = (item.get("offerDetails") or {}).get("basePlanId", "monthly")
+    renew = bool((item.get("autoRenewingPlan") or {}).get("autoRenewEnabled"))
+    set_plan(owner, "pro" if active else "free", "google", "yearly" if "year" in plan_id else "monthly", exp, token, None, renew)
+    return sub
+
+
+class PlayIn(BaseModel):
+    purchaseToken: str
+    productId: str | None = None
+
+
+@app.post("/api/billing/google")
+def billing_google(body: PlayIn, req: Request):
+    owner = visitor(req)
+    if not GOOGLE_SA:
+        return JSONResponse({"error": "Google Play verification isn't set up on the server yet (GOOGLE_SERVICE_ACCOUNT_JSON)."}, status_code=503)
+    linked = db.execute("SELECT owner FROM purchase_tokens WHERE token=?", [body.purchaseToken]).fetchone()
+    if linked and linked[0] != owner:
+        return JSONResponse({"error": "This subscription is already linked to a different CheckForge account."}, status_code=409)
+    try:
+        _play_sync(owner, body.purchaseToken)
+    except PermissionError as e:
+        return JSONResponse({"error": str(e)}, status_code=409)
+    except Exception as e:  # noqa: BLE001
+        print("Play verify error:", repr(e)[:500], flush=True)
+        return JSONResponse({"error": "Could not verify the purchase with Google Play. Try Restore purchases in a minute."}, status_code=502)
+    db.execute("INSERT OR IGNORE INTO purchase_tokens (token, owner) VALUES (?, ?)", [body.purchaseToken, owner])
+    db.commit()
+    return get_plan(req)
+
+
+@app.post("/api/billing/google-rtdn")
+async def google_rtdn(req: Request):
+    """Google Play Real-time developer notifications (Pub/Sub push) — keeps renewals and cancellations in sync.
+    Protect the push URL with ?key=RTDN_KEY."""
+    if os.environ.get("RTDN_KEY") and req.query_params.get("key") != os.environ.get("RTDN_KEY"):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    import base64
+    msg = (await req.json()).get("message", {})
+    try:
+        note = json.loads(base64.b64decode(msg.get("data", "")))
+        token = (note.get("subscriptionNotification") or {}).get("purchaseToken")
+        row = db.execute("SELECT owner FROM purchase_tokens WHERE token=?", [token]).fetchone() if token else None
+        if row and GOOGLE_SA:
+            _play_sync(row[0], token)
+    except Exception as e:  # noqa: BLE001
+        print("RTDN error:", repr(e)[:500], flush=True)
+    return {"ok": True}
 
 
 # Serve the website itself from the same server when SERVE_WEB=1 (one service = site + API).

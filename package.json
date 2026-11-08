@@ -12,13 +12,17 @@
     "api": "python3 server.py"
   },
   "dependencies": {
-    "@capacitor/core": "^7.0.0",
-    "@capacitor/ios": "^7.0.0",
+    "@capacitor-community/admob": "^7.2.0",
     "@capacitor/android": "^7.0.0",
-    "@capacitor/preferences": "^7.0.0",
     "@capacitor/camera": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
     "@capacitor/filesystem": "^7.0.0",
-    "@capacitor/share": "^7.0.0"
+    "@capacitor/ios": "^7.0.0",
+    "@capacitor/preferences": "^7.0.0",
+    "@capacitor/share": "^7.0.0",
+    "@capgo/native-purchases": "^7.16.2"
   },
-  "devDependencies": { "@capacitor/cli": "^7.0.0" }
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
 }

@@ -7,6 +7,7 @@ import { yearSummary, monthly, arSummary, vendors1099, inYear } from './ledger.j
 import { pagesPDF } from './pdf.js';
 import { header, go } from './app.js';
 import { bankDialog } from './ach.js';
+import { allow } from './plan.js';
 
 const catOptions = (sel, type) => `<option value="">— Uncategorized —</option>` + ['income', 'expense'].filter((t) => !type || t === type).map((t) => `<optgroup label="${t === 'income' ? 'Income' : 'Expenses'}">${S.categories.filter((c) => c.type === t).map((c) => opt(c.id, `${c.name}${c.line ? ` · line ${c.line}` : ''}`, sel)).join('')}</optgroup>`).join('');
 const METHODS = [['check', 'Check'], ['ach', 'Bank / ACH'], ['card', 'Card / PayPal (1099-K)'], ['cash', 'Cash']];
@@ -110,6 +111,7 @@ async function aiCategorize(after) {
   const todo = S.transactions.filter((t) => !t.categoryId).slice(0, 60);
   if (!todo.length) return toast('Everything is already categorized');
   if (!API.remote) return toast('AI needs the CheckForge server — sign in to the online version');
+  if (!allow('aicat')) return;
   const btn = document.getElementById('aiCat'); btn.disabled = true; btn.innerHTML = `${ic('loader')} Categorizing…`; icons();
   try {
     const r = await apiFetch('/api/ai/categorize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ categories: S.categories, transactions: todo.map((t) => ({ id: t.id, type: t.type, party: t.party, amount: t.amount, memo: t.memo })) }) });

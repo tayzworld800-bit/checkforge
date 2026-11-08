@@ -1,7 +1,13 @@
-INFO:     Started server process [9756]
+INFO:     Started server process [12398]
 INFO:     Waiting for application startup.
 INFO:     Application startup complete.
 INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
-INFO:     127.0.0.1:41598 - "POST /api/ai/chat HTTP/1.1" 200 OK
-INFO:     169.254.0.22:55410 - "GET /api/me HTTP/1.1" 200 OK
-INFO:     169.254.0.22:55416 - "GET /api/workspace HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52660 - "GET /api/plan HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52664 - "POST /api/ai/categorize HTTP/1.1" 402 Payment Required
+INFO:     127.0.0.1:52678 - "POST /api/billing/checkout HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:52688 - "POST /api/billing/google HTTP/1.1" 503 Service Unavailable
+INFO:     127.0.0.1:52692 - "POST /api/billing/stripe-webhook HTTP/1.1" 400 Bad Request
+INFO:     127.0.0.1:52702 - "POST /api/billing/test HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52718 - "POST /api/billing/test HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52734 - "POST /api/ai/chat HTTP/1.1" 402 Payment Required
+INFO:     127.0.0.1:47790 - "POST /api/ai/chat HTTP/1.1" 200 OK

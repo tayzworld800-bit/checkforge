@@ -7,6 +7,7 @@ import { yearSummary, taxEstimate, vendors1099, EST_DUE, NEC_DUE, NEC_THRESHOLD,
 import { pagesPDF } from './pdf.js';
 import { docPage, csv, contactDialog } from './books.js';
 import { header } from './app.js';
+import { PLAN, allow, upgradePrompt, noteAiUsed } from './plan.js';
 
 const IRS = 'https://www.irs.gov/pub/irs-pdf/';
 const FORMS = [
@@ -147,12 +148,14 @@ export function renderAssistant(v, param) {
   };
   const ask = async (q) => {
     q = (q || '').trim(); if (!q || busy) return;
+    if (API.remote && !allow('ai')) return;
     busy = true; chat.messages.push({ role: 'user', content: q }); v.querySelector('#aIn').value = ''; drawLog(true);
     try {
       if (!API.remote) throw new Error('offline');
       const r = await apiFetch('/api/ai/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: chat.messages, snapshot: snapshot() }) });
+      if (r.status === 402) { const j = await r.json().catch(() => ({})); noteAiUsed(PLAN.limits.aiQuestionsPerMonth); chat.messages.pop(); busy = false; drawLog(); upgradePrompt('ai'); return; }
       if (!r.ok) throw new Error(r.status);
-      const { reply } = await r.json(); chat.messages.push({ role: 'assistant', content: reply || 'Sorry — I could not generate an answer.' });
+      const { reply, aiUsed } = await r.json(); noteAiUsed(aiUsed); chat.messages.push({ role: 'assistant', content: reply || 'Sorry — I could not generate an answer.' });
     } catch (e) { chat.messages.push({ role: 'assistant', content: e.message === 'offline' ? 'The AI assistant needs the CheckForge server. Open the hosted version of the app to chat.' : 'Something went wrong reaching the AI. Please try again in a moment.' }); }
     busy = false; drawLog();
   };

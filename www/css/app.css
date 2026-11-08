@@ -261,3 +261,47 @@ details.card[open] > summary { border-bottom: 1px solid var(--line); } details.c
 .about-hero + .section-title { margin: 32px 0 12px; }
 .about-built { margin-bottom: 16px; }
 @media (max-width: 480px) { .about-built { grid-template-columns: 1fr; } }
+
+/* ---------- Plans, Pro & ads ---------- */
+.plan-badge { display: flex; width: max-content; align-items: center; gap: 6px; font-size: var(--text-xs); font-weight: 700; border-radius: 999px; padding: 5px 11px; margin-bottom: 10px; border: 0; cursor: default; font-family: inherit; }
+.plan-badge svg { width: 13px; height: 13px; }
+.plan-badge.pro { background: #c9a14a; color: #1a1408; }
+.plan-badge.free { background: rgba(255,255,255,.1); color: #f0e6cf; cursor: pointer; border: 1px solid rgba(201,161,74,.55); }
+.plan-badge.free:hover { background: rgba(201,161,74,.18); }
+.pro-toggle { margin-bottom: 16px; }
+.pro-toggle button { padding: 8px 16px; font-size: var(--text-sm); }
+.pro-toggle .save { margin-left: 6px; font-size: 11px; background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 7px; }
+.pro-toggle button.on .save { background: #c9a14a; color: #1a1408; }
+.plans { align-items: stretch; }
+.plan-card .card-b { height: 100%; }
+.plan-card .btn { margin-top: auto; height: 42px; }
+.plan-card.pro { border: 1.5px solid var(--accent); box-shadow: 0 8px 28px rgba(29,107,87,.14); }
+.plan-name { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: var(--text-lg); }
+.plan-name svg { width: 18px; height: 18px; color: var(--brass); }
+.plan-price { font-size: 2.4rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.plan-price small { font-size: var(--text-sm); font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.pro-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.pro-list li { display: flex; gap: 9px; align-items: flex-start; font-size: var(--text-sm); }
+.pro-list svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--accent); }
+.usage-n { font-size: var(--text-xl); font-weight: 700; margin: 4px 0 6px; font-variant-numeric: tabular-nums; }
+.usage-n small { font-size: var(--text-sm); color: var(--muted); font-weight: 500; }
+.meter { height: 6px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--accent); }
+.meter i.full { background: var(--warn); }
+.locked-card .card-b { max-width: 640px; padding: 28px; }
+.locked-card h2 { margin: 0; font-size: var(--text-xl); }
+.locked-ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--warn-soft); color: var(--warn); flex: none; }
+.locked-ic.on { background: #f3e9cf; color: #8a6418; }
+.locked-ic svg { width: 22px; height: 22px; }
+.pro-mini { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 10px; background: var(--accent-soft); }
+.pro-mini > svg { width: 20px; height: 20px; color: var(--accent); flex: none; }
+.pro-mini > div:nth-child(2) { flex: 1; }
+.pro-mini-price { font-weight: 700; font-size: var(--text-lg); white-space: nowrap; }
+.pro-mini-price small { font-size: var(--text-xs); color: var(--muted); }
+.ad-slot { margin-top: 24px; border: 1px dashed var(--line-strong); border-radius: var(--radius); padding: 10px 14px 12px; background: var(--surface-2); position: relative; }
+.ad-label { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); margin-bottom: 6px; }
+.ad-house { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.ad-house > svg { width: 20px; height: 20px; color: var(--brass); flex: none; }
+.ad-house > div { flex: 1; min-width: 200px; }
+.ad-remove { position: absolute; top: 6px; right: 10px; border: 0; background: none; color: var(--accent); font-size: 11px; font-weight: 600; cursor: pointer; }
+body.has-native-ad .main { padding-bottom: 72px; }

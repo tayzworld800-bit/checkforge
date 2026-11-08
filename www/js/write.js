@@ -3,6 +3,7 @@ import { renderCheck, buildContext, micrString, micrPreviewText } from './render
 import { esc, money, uid, amountToWords, validRouting, todayISO } from './util.js';
 import { icons, ic, toast, opt, bindInputs } from './ui.js';
 import { checksPDF } from './pdf.js';
+import { allow } from './plan.js';
 import { header, accountDialog } from './app.js';
 import { signatureDialog } from './imagetools.js';
 
@@ -112,12 +113,14 @@ export function renderWrite(v) {
   const job = (dd, a, t) => ({ tpl: t, ctx: buildContext(a, dd), check: dd, slot: dd.slot || 0, pre: dd.preprinted || t.preprinted });
   const after = (chk) => { const a = acct(); S.draft = { ...newDraft(a.id), templateId: d.templateId, slot: d.slot, preprinted: d.preprinted }; emit(); renderWrite(v); toast(`Check #${chk.number} saved to register and books`); };
   v.querySelector('#wPdf').onclick = async () => {
+    if (!allow('checks')) return;
     const amt = validate(); if (amt == null) return; const a = acct(), t = tpl(); const dd = { ...d, amount: amt };
     toast('Building PDF…'); await checksPDF([job(dd, a, t)], { printer: activePrinter(), preprinted: dd.preprinted, name: `check-${dd.number}.pdf` });
     after(record(dd, a, t));
   };
-  v.querySelector('#wPrint').onclick = () => { const amt = validate(); if (amt == null) return; const a = acct(), t = tpl(); const dd = { ...d, amount: amt }; printViaBrowser([job(dd, a, t)], activePrinter()); after(record(dd, a, t)); };
+  v.querySelector('#wPrint').onclick = () => { if (!allow('checks')) return; const amt = validate(); if (amt == null) return; const a = acct(), t = tpl(); const dd = { ...d, amount: amt }; printViaBrowser([job(dd, a, t)], activePrinter()); after(record(dd, a, t)); };
   v.querySelector('#wBatch').onclick = () => {
+    if (!allow('checks')) return;
     const amt = validate(); if (amt == null) return; const a = acct(), t = tpl(); const dd = { ...d, amount: amt };
     batch.push(job(dd, a, t)); record(dd, a, t); S.draft = { ...newDraft(a.id), templateId: d.templateId, preprinted: d.preprinted }; S.draft.number = a.nextCheck; emit(); renderWrite(v); toast(`Added #${dd.number} — ${batch.length} in batch`);
   };

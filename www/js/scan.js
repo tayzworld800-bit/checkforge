@@ -3,6 +3,7 @@ import { esc, clone, readFileAsDataURL, loadImage } from './util.js';
 import { icons, ic, toast, opt } from './ui.js';
 import { autoCropBox, palette, matchTemplateToPalette } from './imagetools.js';
 import { header } from './app.js';
+import { allow } from './plan.js';
 
 let tessPromise = null;
 function loadTesseract() {
@@ -123,6 +124,7 @@ export function renderScan(v) {
 
   v.querySelector('#sOcr').onclick = async () => {
     if (!st.img) return toast('Upload a check first');
+    if (!allow('designs')) return;
     const btn = v.querySelector('#sOcr'); btn.disabled = true; btn.innerHTML = `${ic('loader')} Reading check…`; icons(); setStep(2);
     try {
       const T = await loadTesseract();
@@ -180,6 +182,6 @@ export function renderScan(v) {
     }
     const img = ec.toDataURL('image/jpeg', 0.9); tpl.background.image = img;
     try { const pal = await palette(img); const p = pal.filter((x) => x.sat > 0.15); if (p.length) { tpl.border.color = p[0].hex; } } catch (e) {}
-    S.templates.push(tpl); emit(); toast('Template created — fine-tune it in the designer'); window.cfGo('designer', tpl.id);
+    tpl.custom = true; S.templates.push(tpl); emit(); toast('Template created — fine-tune it in the designer'); window.cfGo('designer', tpl.id);
   };
 }

@@ -7,6 +7,7 @@ import { buildNACHA, verifyNACHA, validABA, nextBankingDay, isBankingDay, sameDa
 import { docPage, contactDialog } from './books.js';
 import { pagesPDF } from './pdf.js';
 import { header, go } from './app.js';
+import { isPro, PLAN } from './plan.js';
 
 const ach = () => (S.ach ||= { payments: [], batches: [], fileSeq: {} });
 const mask = (n) => (n ? `····${String(n).slice(-4)}` : '—');
@@ -48,6 +49,17 @@ export function riskChecks(p, contact) {
 
 // ================= Main view =================
 export function renderACH(v, param) {
+  if (!isPro()) {
+    v.innerHTML = header('ACH payments', 'Pay vendors and collect from customers straight from bank to bank.') + `
+    <div class="card locked-card"><div class="card-b stack">
+      <div class="locked-ic">${ic('lock')}</div>
+      <h2>ACH payments come with CheckForge Pro</h2>
+      <p class="muted">Send and collect bank-to-bank payments without printing a check. CheckForge builds the Nacha file your bank accepts and runs fraud checks before anything goes out.</p>
+      <ul class="pro-list">${['Pay vendors and contractors by direct deposit', 'Collect from customers with signed debit authorizations', 'Prenotes, Same Day ACH and return-code tracking', 'Fraud checks for new or changed bank details'].map((x) => `<li>${ic('check')} ${x}</li>`).join('')}</ul>
+      <div class="hstack"><button class="btn primary" data-go-pro>${ic('sparkles')} Upgrade to Pro · ${PLAN.prices.monthly.label}/mo</button></div>
+    </div></div>`;
+    return;
+  }
   const A = ach();
   const queued = A.payments.filter((p) => p.status === 'queued');
   const sum = (list, d) => list.filter((p) => p.direction === d).reduce((s, p) => s + (+p.amount || 0), 0);
