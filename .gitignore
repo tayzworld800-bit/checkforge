@@ -3,3 +3,4 @@ ios/
 
 *.db
 __pycache__/
+server.log
