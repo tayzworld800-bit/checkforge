@@ -377,8 +377,9 @@ export function classifyPrinter(model) { const h = PRINTER_HINTS.find((x) => x.r
 function detectEnv() {
   const ua = navigator.userAgent; const os = /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'Unknown';
   const br = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /Firefox\//.test(ua) ? 'Firefox' : 'Browser';
-  const nativeBridge = !!(window.Capacitor?.Plugins?.CheckPrinter);
-  return { os, br, nativeBridge };
+  const nativeBridge = !!(window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.CheckPrinter);
+  const androidImp = nativeBridge && window.Capacitor.getPlatform?.() === 'android';
+  return { os, br, nativeBridge, androidImp };
 }
 function renderPrinter(v) {
   const env = detectEnv(); const p = activePrinter(); const tpl = S.templates[0];
@@ -388,9 +389,9 @@ function renderPrinter(v) {
     v.innerHTML = header('Printer setup', 'Line checks up exactly: detect your printer, then calibrate offset and scale.', `<button class="btn" id="pAdd">${ic('plus')} Add printer</button>`) + `
     <div class="split"><div class="stack">
       <div class="card"><div class="card-h"><h3>1 · Detect printer</h3><select class="input" id="pSel" style="width:220px">${S.printers.map((x) => opt(x.id, x.name, pr.id)).join('')}</select></div><div class="card-b stack">
-        <div class="banner info">${ic('monitor-smartphone')}<div>Detected <strong>${env.os}</strong> · <strong>${env.br}</strong>. ${env.nativeBridge ? 'The native app can read the selected AirPrint / system printer name automatically.' : 'Web browsers do not reveal which printer is selected, so pick or type your model below. The native iPhone/iPad build reads the AirPrint printer name and applies its saved calibration automatically.'}</div></div>
+        <div class="banner info">${ic('monitor-smartphone')}<div>Detected <strong>${env.os}</strong> · <strong>${env.br}</strong>. ${env.androidImp ? 'Printing runs through <strong>THE PRINT IMP</strong> (a Khaotic Neural collaboration): checks go to the Android print dialog at 100% actual size on US Letter with no margins. Choose your printer there, then type its model below so the right calibration is used.' : env.nativeBridge ? 'The native app can read the selected AirPrint / system printer name automatically.' : 'Web browsers do not reveal which printer is selected, so pick or type your model below. The native iPhone/iPad build reads the AirPrint printer name and applies its saved calibration automatically.'}</div></div>
         <div class="row2"><label class="field"><span>Profile name</span><input class="input" data-k="name"></label><label class="field"><span>Printer make & model</span><input class="input" data-k="model" list="pModels" placeholder="e.g. HP LaserJet Pro M404n"></label></div>
-        ${env.nativeBridge ? `<button class="btn" id="pNative">${ic('printer-check')} Choose AirPrint printer &amp; detect model</button>` : ''}
+        ${env.nativeBridge && !env.androidImp ? `<button class="btn" id="pNative">${ic('printer-check')} Choose AirPrint printer &amp; detect model</button>` : ''}
         <datalist id="pModels">${['HP LaserJet Pro M404n', 'HP OfficeJet Pro 9015e', 'Brother HL-L2350DW', 'Brother MFC-J4335DW', 'Canon PIXMA TR8620', 'Canon imageCLASS MF445dw', 'Epson EcoTank ET-2850', 'Epson WorkForce WF-7840', 'Troy M507 MICR', 'Lexmark B2236dw'].map((x) => `<option value="${x}">`).join('')}</datalist>
         <div class="banner ${hint.type === 'unknown' ? 'warn' : 'ok'}">${ic(hint.type === 'unknown' ? 'circle-help' : 'circle-check')}<div><strong>${{ 'micr-laser': 'MICR laser', laser: 'Laser', inkjet: 'Inkjet', unknown: 'Unknown type' }[hint.type]}</strong> — ${hint.tip}</div></div>
       </div></div>

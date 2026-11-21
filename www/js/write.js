@@ -10,6 +10,12 @@ import { signatureDialog } from './imagetools.js';
 const batch = [];
 
 export function printViaBrowser(jobs, printer) {
+  // Native app (THE PRINT IMP on Android, AirPrint bridge on iOS): build the calibrated PDF
+  // and send it to the system print dialog at 100% actual size. WebView window.print() is unreliable there.
+  if (window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.CheckPrinter) {
+    toast('Preparing check for printing…');
+    return checksPDF(jobs.map((j, i) => ({ ...j, slot: j.slot ?? i })), { printer, preprinted: jobs[0]?.pre, name: 'checkforge-print.pdf' });
+  }
   const root = document.getElementById('printRoot'); const p = printer || {};
   const sx = p.scaleX || 1, sy = p.scaleY || 1;
   root.innerHTML = jobs.map((j, i) => {
