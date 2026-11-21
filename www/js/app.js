@@ -28,9 +28,25 @@ const NAV = [
 ];
 
 let route = 'dashboard', param = null, cleanup = null;
-export function go(r, p = null) { route = r; param = p; try { location.hash = p ? `${r}/${p}` : r; } catch (e) {} draw(); }
+// In-app screen history so Back always returns to the prior CheckForge screen.
+const backStack = [];
+const pushPrev = () => { const top = backStack[backStack.length - 1]; if (!top || top.r !== route || top.p !== param) backStack.push({ r: route, p: param }); if (backStack.length > 50) backStack.shift(); };
+export function go(r, p = null) { if (r === route && p === param) return draw(); pushPrev(); route = r; param = p; try { location.hash = p ? `${r}/${p}` : r; } catch (e) {} draw(); }
+export function back() {
+  const prev = backStack.pop();
+  if (!prev) return false;
+  route = prev.r; param = prev.p;
+  try { history.replaceState(null, '', '#' + (prev.p ? `${prev.r}/${prev.p}` : prev.r)); } catch (e) {}
+  draw(); return true;
+}
 window.cfGo = go;
-window.addEventListener('hashchange', () => { const [r, p] = (location.hash || '').slice(1).split('/'); if (r && (r !== route || (p || null) !== param)) { route = r; param = p || null; draw(); } });
+window.cfBack = back;
+window.addEventListener('hashchange', () => { const [r, p] = (location.hash || '').slice(1).split('/'); if (r && (r !== route || (p || null) !== param)) { const prev = backStack[backStack.length - 1]; if (prev && prev.r === r && prev.p === (p || null)) backStack.pop(); else pushPrev(); route = r; param = p || null; draw(); } });
+// Android hardware/gesture Back: go to the prior CheckForge screen; exit only when there is none.
+try {
+  const AppPlugin = window.Capacitor?.Plugins?.App;
+  AppPlugin?.addListener?.('backButton', () => { const sideEl = document.getElementById('side'); if (sideEl?.classList.contains('open')) return sideEl.classList.remove('open'); if (!back()) AppPlugin.exitApp?.(); });
+} catch (e) {}
 
 function drawNav() {
   document.getElementById('nav').innerHTML = NAV.map(([g, items]) => `${g ? `<div class="nav-group">${g}</div>` : ''}${items.map(([r, i, l]) => `<a href="#${r}" data-r="${r}" class="${route === r || (route === 'designer' && r === 'templates') ? 'active' : ''}">${ic(i)}<span>${l}</span></a>`).join('')}`).join('');
@@ -65,7 +81,8 @@ onPlanChange(() => { drawSave(); if (['pro', 'ach'].includes(route)) draw(); els
 
 // ---------- shared bits ----------
 export function header(title, sub, actions = '') {
-  return `<div class="topbar"><div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="actions">${actions}</div></div>`;
+  const backBtn = backStack.length ? `<button class="btn ghost sm icon back-btn" onclick="cfBack()" aria-label="Back to previous screen">${ic('arrow-left')}</button>` : '';
+  return `<div class="topbar"><div class="hstack" style="align-items:flex-start;gap:8px">${backBtn}<div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div><div class="actions">${actions}</div></div>`;
 }
 export function checkThumb(tpl, account, data = {}) {
   const ctx = buildContext(account || checkingAccounts()[0], { number: account?.nextCheck || 1001, date: new Date().toISOString().slice(0, 10), payee: 'Sample Payee Inc.', amount: 1250.0, memo: 'Invoice 1024', ...data });
