@@ -259,7 +259,7 @@ export function renderDesigner(v, id) {
     if (k === 'logo') { logoFlow(); return; }
     tpl.elements.push(el); pushHist(); select(el.id);
   }));
-  v.querySelector('#dBack').onclick = () => window.cfGo('templates');
+  v.querySelector('#dBack').onclick = () => { if (!window.cfBack?.()) window.cfGo('templates'); };
   v.querySelector('#dUse').onclick = () => { S.draft = null; const a = previewAcct; a.defaultTemplate = tpl.id; emit(); S.draft = null; window.cfGo('write'); setTimeout(() => {}, 0); };
   v.querySelector('#dTest').onclick = async () => { toast('Building test PDF…'); await checksPDF([{ tpl, ctx: ctx(), check: {}, slot: 0 }], { printer: activePrinter(), name: `${tpl.name.replace(/\W+/g, '-')}-test.pdf` }); };
 

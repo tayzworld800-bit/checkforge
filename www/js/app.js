@@ -28,9 +28,25 @@ const NAV = [
 ];
 
 let route = 'dashboard', param = null, cleanup = null;
-export function go(r, p = null) { route = r; param = p; try { location.hash = p ? `${r}/${p}` : r; } catch (e) {} draw(); }
+// In-app screen history so Back always returns to the prior CheckForge screen.
+const backStack = [];
+const pushPrev = () => { const top = backStack[backStack.length - 1]; if (!top || top.r !== route || top.p !== param) backStack.push({ r: route, p: param }); if (backStack.length > 50) backStack.shift(); };
+export function go(r, p = null) { if (r === route && p === param) return draw(); pushPrev(); route = r; param = p; try { location.hash = p ? `${r}/${p}` : r; } catch (e) {} draw(); }
+export function back() {
+  const prev = backStack.pop();
+  if (!prev) return false;
+  route = prev.r; param = prev.p;
+  try { history.replaceState(null, '', '#' + (prev.p ? `${prev.r}/${prev.p}` : prev.r)); } catch (e) {}
+  draw(); return true;
+}
 window.cfGo = go;
-window.addEventListener('hashchange', () => { const [r, p] = (location.hash || '').slice(1).split('/'); if (r && (r !== route || (p || null) !== param)) { route = r; param = p || null; draw(); } });
+window.cfBack = back;
+window.addEventListener('hashchange', () => { const [r, p] = (location.hash || '').slice(1).split('/'); if (r && (r !== route || (p || null) !== param)) { const prev = backStack[backStack.length - 1]; if (prev && prev.r === r && prev.p === (p || null)) backStack.pop(); else pushPrev(); route = r; param = p || null; draw(); } });
+// Android hardware/gesture Back: go to the prior CheckForge screen; exit only when there is none.
+try {
+  const AppPlugin = window.Capacitor?.Plugins?.App;
+  AppPlugin?.addListener?.('backButton', () => { const sideEl = document.getElementById('side'); if (sideEl?.classList.contains('open')) return sideEl.classList.remove('open'); if (!back()) AppPlugin.exitApp?.(); });
+} catch (e) {}
 
 function drawNav() {
   document.getElementById('nav').innerHTML = NAV.map(([g, items]) => `${g ? `<div class="nav-group">${g}</div>` : ''}${items.map(([r, i, l]) => `<a href="#${r}" data-r="${r}" class="${route === r || (route === 'designer' && r === 'templates') ? 'active' : ''}">${ic(i)}<span>${l}</span></a>`).join('')}`).join('');
@@ -65,7 +81,8 @@ onPlanChange(() => { drawSave(); if (['pro', 'ach'].includes(route)) draw(); els
 
 // ---------- shared bits ----------
 export function header(title, sub, actions = '') {
-  return `<div class="topbar"><div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="actions">${actions}</div></div>`;
+  const backBtn = backStack.length ? `<button class="btn ghost sm icon back-btn" onclick="cfBack()" aria-label="Back to previous screen">${ic('arrow-left')}</button>` : '';
+  return `<div class="topbar"><div class="hstack" style="align-items:flex-start;gap:8px">${backBtn}<div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div><div class="actions">${actions}</div></div>`;
 }
 export function checkThumb(tpl, account, data = {}) {
   const ctx = buildContext(account || checkingAccounts()[0], { number: account?.nextCheck || 1001, date: new Date().toISOString().slice(0, 10), payee: 'Sample Payee Inc.', amount: 1250.0, memo: 'Invoice 1024', ...data });
@@ -360,8 +377,9 @@ export function classifyPrinter(model) { const h = PRINTER_HINTS.find((x) => x.r
 function detectEnv() {
   const ua = navigator.userAgent; const os = /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'Unknown';
   const br = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /Firefox\//.test(ua) ? 'Firefox' : 'Browser';
-  const nativeBridge = !!(window.Capacitor?.Plugins?.CheckPrinter);
-  return { os, br, nativeBridge };
+  const nativeBridge = !!(window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.CheckPrinter);
+  const androidImp = nativeBridge && window.Capacitor.getPlatform?.() === 'android';
+  return { os, br, nativeBridge, androidImp };
 }
 function renderPrinter(v) {
   const env = detectEnv(); const p = activePrinter(); const tpl = S.templates[0];
@@ -371,9 +389,9 @@ function renderPrinter(v) {
     v.innerHTML = header('Printer setup', 'Line checks up exactly: detect your printer, then calibrate offset and scale.', `<button class="btn" id="pAdd">${ic('plus')} Add printer</button>`) + `
     <div class="split"><div class="stack">
       <div class="card"><div class="card-h"><h3>1 · Detect printer</h3><select class="input" id="pSel" style="width:220px">${S.printers.map((x) => opt(x.id, x.name, pr.id)).join('')}</select></div><div class="card-b stack">
-        <div class="banner info">${ic('monitor-smartphone')}<div>Detected <strong>${env.os}</strong> · <strong>${env.br}</strong>. ${env.nativeBridge ? 'The native app can read the selected AirPrint / system printer name automatically.' : 'Web browsers do not reveal which printer is selected, so pick or type your model below. The native iPhone/iPad build reads the AirPrint printer name and applies its saved calibration automatically.'}</div></div>
+        <div class="banner info">${ic('monitor-smartphone')}<div>Detected <strong>${env.os}</strong> · <strong>${env.br}</strong>. ${env.androidImp ? 'Printing runs through <strong>THE PRINT IMP</strong> (a Khaotic Neural collaboration): checks go to the Android print dialog at 100% actual size on US Letter with no margins. Choose your printer there, then type its model below so the right calibration is used.' : env.nativeBridge ? 'The native app can read the selected AirPrint / system printer name automatically.' : 'Web browsers do not reveal which printer is selected, so pick or type your model below. The native iPhone/iPad build reads the AirPrint printer name and applies its saved calibration automatically.'}</div></div>
         <div class="row2"><label class="field"><span>Profile name</span><input class="input" data-k="name"></label><label class="field"><span>Printer make & model</span><input class="input" data-k="model" list="pModels" placeholder="e.g. HP LaserJet Pro M404n"></label></div>
-        ${env.nativeBridge ? `<button class="btn" id="pNative">${ic('printer-check')} Choose AirPrint printer &amp; detect model</button>` : ''}
+        ${env.nativeBridge && !env.androidImp ? `<button class="btn" id="pNative">${ic('printer-check')} Choose AirPrint printer &amp; detect model</button>` : ''}
         <datalist id="pModels">${['HP LaserJet Pro M404n', 'HP OfficeJet Pro 9015e', 'Brother HL-L2350DW', 'Brother MFC-J4335DW', 'Canon PIXMA TR8620', 'Canon imageCLASS MF445dw', 'Epson EcoTank ET-2850', 'Epson WorkForce WF-7840', 'Troy M507 MICR', 'Lexmark B2236dw'].map((x) => `<option value="${x}">`).join('')}</datalist>
         <div class="banner ${hint.type === 'unknown' ? 'warn' : 'ok'}">${ic(hint.type === 'unknown' ? 'circle-help' : 'circle-check')}<div><strong>${{ 'micr-laser': 'MICR laser', laser: 'Laser', inkjet: 'Inkjet', unknown: 'Unknown type' }[hint.type]}</strong> — ${hint.tip}</div></div>
       </div></div>
