@@ -41,8 +41,8 @@ ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",") 
 app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["*"])
 client = Anthropic(default_headers={"anthropic-version": "2023-06-01"})
 # Set AI_MODEL / AI_FALLBACK_MODEL to current Anthropic model ids on your host (ANTHROPIC_API_KEY is read automatically).
-MODEL = os.environ.get("AI_MODEL", "claude_sonnet_5_5")
-FALLBACK_MODEL = os.environ.get("AI_FALLBACK_MODEL", "claude_opus_5_5")
+MODEL = os.environ.get("AI_MODEL", "claude-sonnet-5-5")
+FALLBACK_MODEL = os.environ.get("AI_FALLBACK_MODEL", "claude-opus-5-5")
 
 
 def _hash(pw: str, salt: bytes | None = None) -> str:
