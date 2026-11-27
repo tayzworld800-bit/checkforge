@@ -8,8 +8,9 @@ import { header, accountDialog } from './app.js';
 import { signatureDialog } from './imagetools.js';
 
 const batch = [];
+let wRO = null;
 
-export function printViaBrowser(jobs, printer) {
+export function printViaBrowser(jobs, printer, autoPrint = true) {
   const root = document.getElementById('printRoot'); const p = printer || {};
   const sx = p.scaleX || 1, sy = p.scaleY || 1;
   root.innerHTML = jobs.map((j, i) => {
@@ -18,7 +19,23 @@ export function printViaBrowser(jobs, printer) {
     const x = (slot.x - (p.offsetX || 0)) / sx, y = (slot.y - (p.offsetY || 0)) / sy;
     return `<div style="position:absolute;left:${x}in;top:${y}in;width:${j.tpl.w / sx}in;height:${j.tpl.h / sy}in">${svg.replace(/width="[^"]+in" height="[^"]+in"/, 'width="100%" height="100%"')}</div>`;
   }).join('');
-  setTimeout(() => window.print(), 50);
+  if (autoPrint) setTimeout(() => window.print(), 50);
+}
+
+// Print button: phones send a 100%-scale PDF straight to the system print dialog (Android PrintManager / AirPrint).
+// Browsers use the print dialog; if the page is embedded somewhere that blocks printing, fall back to a PDF download.
+export async function printJobs(jobs, printer, name) {
+  if (window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.CheckPrinter) return printViaBrowser(jobs, printer); // THE PRINT IMP / AirPrint
+  printViaBrowser(jobs, printer, false);
+  const embedded = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+  await new Promise((r) => setTimeout(r, 60));
+  if (!embedded) { window.print(); return; }
+  const t0 = Date.now(); let blocked = false;
+  try { window.print(); blocked = Date.now() - t0 < 250; } catch (e) { blocked = true; }
+  if (blocked) {
+    toast('This window can\'t open the print dialog, so the check was saved as a PDF. Open it and print at 100% / Actual size.');
+    await checksPDF(jobs, { printer, name });
+  }
 }
 
 function record(d, acct, tpl) {
@@ -78,6 +95,7 @@ export function renderWrite(v) {
     const ctx = buildContext(a, { ...d, amount: d.amount === '' ? '' : Number(String(d.amount).replace(/[^\d.]/g, '')) });
     const { svg } = renderCheck(t, ctx, { preprinted: d.preprinted || t.preprinted });
     const paper = v.querySelector('#wPaper'); const stage = v.querySelector('#wStage');
+    if (!paper || !stage || !v.isConnected) return;
     const avail = stage.clientWidth - 44; const w = Math.min(avail, t.w * 96);
     paper.style.width = w + 'px'; paper.style.height = (w * t.h / t.w) + 'px';
     paper.innerHTML = svg.replace(/width="[^"]+in" height="[^"]+in"/, 'width="100%" height="100%"');
@@ -118,7 +136,7 @@ export function renderWrite(v) {
     toast('Building PDF…'); await checksPDF([job(dd, a, t)], { printer: activePrinter(), preprinted: dd.preprinted, name: `check-${dd.number}.pdf` });
     after(record(dd, a, t));
   };
-  v.querySelector('#wPrint').onclick = () => { if (!allow('checks')) return; const amt = validate(); if (amt == null) return; const a = acct(), t = tpl(); const dd = { ...d, amount: amt }; printViaBrowser([job(dd, a, t)], activePrinter()); after(record(dd, a, t)); };
+  v.querySelector('#wPrint').onclick = () => { if (!allow('checks')) return; const amt = validate(); if (amt == null) return; const a = acct(), t = tpl(); const dd = { ...d, amount: amt }; const j = job(dd, a, t); after(record(dd, a, t)); printJobs([j], activePrinter(), `check-${dd.number}.pdf`); };
   v.querySelector('#wBatch').onclick = () => {
     if (!allow('checks')) return;
     const amt = validate(); if (amt == null) return; const a = acct(), t = tpl(); const dd = { ...d, amount: amt };
@@ -128,7 +146,7 @@ export function renderWrite(v) {
   v.querySelector('#wSig').onclick = () => signatureDialog(acct(), (sig) => { acct().signature = sig; emit(); preview(); });
   v.querySelector('#wAcct').onclick = () => accountDialog(acct(), () => renderWrite(v));
   v.querySelector('#wDesign').onclick = () => window.cfGo('designer', d.templateId);
-  const ro = new ResizeObserver(() => preview()); ro.observe(v.querySelector('#wStage'));
+  wRO?.disconnect(); const ro = new ResizeObserver(() => preview()); wRO = ro; ro.observe(v.querySelector('#wStage'));
   preview();
-  return () => ro.disconnect();
+  return () => { ro.disconnect(); if (wRO === ro) wRO = null; };
 }

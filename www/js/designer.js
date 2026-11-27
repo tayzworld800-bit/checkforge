@@ -24,7 +24,7 @@ export function renderDesigner(v, id) {
   const getEl = () => tpl.elements.find((e) => e.id === sel);
 
   v.innerHTML = header('Check designer', `Drag anything on the check. Select an element to edit every detail, or click empty space for paper, background and security options.`,
-    `<button class="btn" id="dBack">${ic('arrow-left')} Designs</button><button class="btn" id="dTest">${ic('file-down')} Test PDF</button><button class="btn primary" id="dUse">${ic('pen-line')} Write with this design</button>`) + `
+    `<button class="btn" id="dBack">${ic('arrow-left')} Designs</button><button class="btn" id="dFocus" aria-pressed="false">${ic('maximize-2')} <span>Bigger workspace</span></button><button class="btn" id="dTest">${ic('file-down')} Test PDF</button><button class="btn primary" id="dUse">${ic('pen-line')} Write with this design</button>`) + `
   <div class="zoombar">
     <div class="hstack"><input class="input" id="dName" style="width:240px" value="${esc(tpl.name)}" aria-label="Design name">
       <button class="btn sm icon" id="dUndo" aria-label="Undo">${ic('undo-2')}</button><button class="btn sm icon" id="dRedo" aria-label="Redo">${ic('redo-2')}</button>
@@ -32,19 +32,22 @@ export function renderDesigner(v, id) {
     <div class="hstack"><select class="input" id="dAcct" style="width:170px" aria-label="Preview account">${checkingAccounts().map((a) => opt(a.id, 'Preview: ' + a.label, previewAcct.id)).join('')}</select>
       <label class="check-inline small"><input type="checkbox" id="dTok"> Show tokens</label><label class="check-inline small"><input type="checkbox" id="dGrid"> Grid</label>
       <select class="input" id="dSnap" style="width:110px" aria-label="Snap">${opt(1 / 16, 'Snap 1/16"', snap)}${opt(1 / 32, 'Snap 1/32"', snap)}${opt(1 / 64, 'Snap 1/64"', snap)}${opt(0, 'No snap', snap)}</select>
-      <div class="seg" id="dZoom"><button data-z="fit" class="on">Fit</button><button data-z="1">100%</button><button data-z="1.5">150%</button></div></div>
+      <div class="seg" id="dZoom"><button data-z="fit" class="on">Fit</button><button data-z="1">100%</button><button data-z="1.5">150%</button><button data-z="2">200%</button></div></div>
   </div>
   <div class="designer">
-    <div class="card layers-card"><div class="card-h"><h3>Elements</h3><span class="xs muted" id="dCount"></span></div><div class="layers" id="dLayers" style="padding:6px"></div></div>
     <div class="stack" style="min-width:0"><div class="stage" id="dStage"><div class="paper" id="dPaper"><div id="dSvg" style="width:100%;height:100%"></div><div class="guide-grid" id="dGridEl" style="display:none"></div><div class="overlay" id="dOv"></div></div></div>
       <div class="hstack small muted" style="justify-content:space-between"><span id="dStatus">${tpl.w}" × ${tpl.h}" · red band = MICR clear zone (bottom 5/8")</span><span>Arrows nudge · Shift = ×4 · Del removes · Ctrl+D duplicates</span></div></div>
-    <div class="card inspector" id="dInsp"></div>
+    <div class="dside">
+      <div class="seg dtabs" id="dTabs" role="tablist"><button data-tab="props" class="on" role="tab">Properties</button><button data-tab="layers" role="tab">Elements <span class="xs" id="dCount"></span></button></div>
+      <div class="card inspector" id="dInsp"></div>
+      <div class="card layers-card" id="dLayersCard" style="display:none"><div class="layers" id="dLayers" style="padding:6px"></div></div>
+    </div>
   </div>`;
 
   const paper = v.querySelector('#dPaper'), ov = v.querySelector('#dOv'), svgHost = v.querySelector('#dSvg'), stage = v.querySelector('#dStage');
   let boxes = {};
   const sizePaper = () => {
-    ppi = zoom === 'fit' ? Math.max(40, Math.min(130, (stage.clientWidth - 44) / tpl.w)) : 96 * Number(zoom);
+    ppi = zoom === 'fit' ? Math.max(40, Math.min(180, (stage.clientWidth - 44) / tpl.w)) : 96 * Number(zoom);
     paper.style.width = tpl.w * ppi + 'px'; paper.style.height = tpl.h * ppi + 'px';
     const g = v.querySelector('#dGridEl'); g.style.display = grid ? '' : 'none'; g.style.backgroundSize = `${ppi / 4}px ${ppi / 4}px`;
   };
@@ -57,9 +60,14 @@ export function renderDesigner(v, id) {
     const r = renderCheck(tpl, ctx(), { design: true });
     boxes = r.boxes;
     svgHost.innerHTML = r.svg.replace(/width="[^"]+in" height="[^"]+in"/, 'width="100%" height="100%"');
-    ov.innerHTML = tpl.elements.filter((e) => e.visible && boxes[e.id]).map((e) => {
+    const minHit = matchMedia('(pointer: coarse)').matches ? 30 : 18;
+    const area = (e) => boxes[e.id].w * boxes[e.id].h;
+    // Larger elements go underneath so small ones (lines, labels) stay easy to grab; selected element always on top.
+    const vis = tpl.elements.filter((e) => e.visible && boxes[e.id]).sort((a, b) => (a.id === sel) - (b.id === sel) || area(b) - area(a));
+    ov.innerHTML = vis.map((e) => {
       const b = boxes[e.id];
-      return `<div class="ov-box ${e.id === sel ? 'sel' : ''} ${e.locked ? 'locked' : ''}" data-id="${e.id}" style="left:${b.x * ppi}px;top:${b.y * ppi}px;width:${Math.max(6, b.w * ppi)}px;height:${Math.max(6, b.h * ppi)}px">${e.id === sel ? `<span class="ov-tag">${esc(e.name)}</span>${!e.locked && e.kind !== 'micr' ? '<span class="ov-handle" data-h="1"></span>' : ''}` : ''}</div>`;
+      const w = b.w * ppi, h = b.h * ppi, W = Math.max(minHit, w), H = Math.max(minHit, h);
+      return `<div class="ov-box ${e.id === sel ? 'sel' : ''} ${e.locked ? 'locked' : ''}" data-id="${e.id}" title="${esc(e.name)}" style="left:${b.x * ppi - (W - w) / 2}px;top:${b.y * ppi - (H - h) / 2}px;width:${W}px;height:${H}px">${e.id === sel ? `<span class="ov-tag">${esc(e.name)}</span>${!e.locked && e.kind !== 'micr' ? '<span class="ov-handle" data-h="1"></span>' : ''}` : ''}</div>`;
     }).join('');
   };
   const drawLayers = () => {
@@ -68,7 +76,8 @@ export function renderDesigner(v, id) {
     v.querySelectorAll('[data-l]').forEach((l) => (l.onclick = () => select(l.dataset.l)));
     icons();
   };
-  const select = (id) => { sel = id; drawCanvas(); drawLayers(); drawInspector(); };
+  const showTab = (t) => { v.querySelectorAll('#dTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t)); v.querySelector('#dInsp').style.display = t === 'props' ? '' : 'none'; v.querySelector('#dLayersCard').style.display = t === 'layers' ? '' : 'none'; };
+  const select = (id) => { sel = id; drawCanvas(); drawLayers(); drawInspector(); if (id) showTab('props'); };
   const refresh = () => { drawCanvas(); };
 
   // ---------- pointer interactions ----------
@@ -235,6 +244,10 @@ export function renderDesigner(v, id) {
   v.querySelector('#dTok').onchange = (e) => { showTokens = e.target.checked; drawCanvas(); };
   v.querySelector('#dGrid').onchange = (e) => { grid = e.target.checked; drawCanvas(); };
   v.querySelector('#dSnap').onchange = (e) => { snap = Number(e.target.value); };
+  v.querySelectorAll('#dTabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+  const focusBtn = v.querySelector('#dFocus');
+  const setFocus = (on) => { document.body.classList.toggle('cf-focus', on); focusBtn.setAttribute('aria-pressed', String(on)); focusBtn.querySelector('span').textContent = on ? 'Show menu' : 'Bigger workspace'; drawCanvas(); };
+  focusBtn.onclick = () => setFocus(!document.body.classList.contains('cf-focus'));
   v.querySelectorAll('#dZoom button').forEach((b) => (b.onclick = () => { zoom = b.dataset.z; v.querySelectorAll('#dZoom button').forEach((x) => x.classList.toggle('on', x === b)); drawCanvas(); }));
   v.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => {
     const k = b.dataset.add; const base = { id: uid('el'), opacity: 1, visible: true, locked: false, printable: true, dataField: false, rotate: 0 };
@@ -252,5 +265,5 @@ export function renderDesigner(v, id) {
 
   const ro = new ResizeObserver(() => drawCanvas()); ro.observe(stage);
   drawCanvas(); drawLayers(); drawInspector();
-  return () => { ro.disconnect(); document.removeEventListener('keydown', onKey); };
+  return () => { ro.disconnect(); document.removeEventListener('keydown', onKey); document.body.classList.remove('cf-focus'); };
 }

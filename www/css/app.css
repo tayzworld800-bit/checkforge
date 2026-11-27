@@ -103,7 +103,12 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .thumb svg { display: block; width: 100%; height: auto; }
 
 /* Designer */
-.designer { display: grid; grid-template-columns: 220px minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+.designer { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+.designer .stage { min-height: 300px; padding: 26px; }
+.dside { display: flex; flex-direction: column; gap: 8px; min-width: 0; position: sticky; top: 12px; }
+.dtabs { display: flex; width: 100%; } .dtabs button { flex: 1; }
+.dside .inspector, .dside .layers { max-height: calc(100vh - 140px); }
+body.cf-focus .shell { grid-template-columns: 0 1fr; } body.cf-focus .side { display: none; } body.cf-focus .main { padding-left: 18px; padding-right: 18px; }
 .layers { max-height: calc(100vh - 170px); overflow: auto; }
 .layer { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: var(--text-sm); cursor: pointer; border-radius: 6px; }
 .layer:hover { background: var(--surface-2); }
@@ -113,12 +118,12 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .inspector { max-height: calc(100vh - 170px); overflow: auto; }
 .insp-sec { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
 .insp-sec h4 { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-.overlay { position: absolute; inset: 0; }
+.overlay { position: absolute; inset: 0; touch-action: none; }
 .ov-box { position: absolute; border: 1px dashed transparent; cursor: move; }
 .ov-box:hover { border-color: rgba(29,107,87,.55); }
-.ov-box.sel { border: 1.5px solid var(--accent); background: rgba(29,107,87,.05); }
+.ov-box.sel { border: 1.5px solid var(--accent); background: rgba(29,107,87,.06); z-index: 2; }
 .ov-box.locked { cursor: default; }
-.ov-handle { position: absolute; right: -5px; bottom: -5px; width: 10px; height: 10px; background: #fff; border: 1.5px solid var(--accent); border-radius: 2px; cursor: nwse-resize; }
+.ov-handle { position: absolute; right: -8px; bottom: -8px; width: 16px; height: 16px; background: #fff; border: 1.5px solid var(--accent); border-radius: 2px; cursor: nwse-resize; }
 .ov-tag { position: absolute; left: -1px; top: -18px; font-size: 10px; background: var(--accent); color: #fff; padding: 1px 6px; border-radius: 3px; white-space: nowrap; pointer-events: none; }
 .zoombar { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; }
 .guide-grid { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(rgba(29,107,87,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(29,107,87,.12) 1px, transparent 1px); }
@@ -183,7 +188,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
   .print-root { display: block; position: absolute; left: 0; top: 0; width: 8.5in; height: 11in; }
 }
 
-@media (max-width: 1180px) { .designer { grid-template-columns: 1fr 300px; } .designer .layers-card { display: none; } .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1180px) { .designer { grid-template-columns: minmax(0, 1fr) 270px; } .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) {
   .shell { grid-template-columns: 1fr; }
   .side { position: fixed; left: 0; top: 0; bottom: 0; width: 260px; z-index: 40; transform: translateX(-100%); transition: transform .2s; }
@@ -305,3 +310,6 @@ details.card[open] > summary { border-bottom: 1px solid var(--line); } details.c
 .ad-house > div { flex: 1; min-width: 200px; }
 .ad-remove { position: absolute; top: 6px; right: 10px; border: 0; background: none; color: var(--accent); font-size: 11px; font-weight: 600; cursor: pointer; }
 body.has-native-ad .main { padding-bottom: 72px; }
+
+@media (pointer: coarse) { .ov-handle { width: 26px; height: 26px; right: -13px; bottom: -13px; border-radius: 50%; } }
+@media (max-width: 900px) { .dside { position: static; } }
