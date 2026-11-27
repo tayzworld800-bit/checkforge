@@ -222,6 +222,8 @@ def ai_chat(body: ChatIn, req: Request):
     if not msgs or msgs[0]["role"] != "user":
         return {"reply": "Ask me anything about your books or taxes."}
     snap = json.dumps(body.snapshot or {}, default=str)[:12000]
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        return JSONResponse({"error": "The AI assistant isn't set up yet. Add ANTHROPIC_API_KEY in your server settings."}, status_code=503)
     try:
         text = ""
         for attempt in range(2):  # retry once if the model returns an empty message
