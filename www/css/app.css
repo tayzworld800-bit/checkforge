@@ -108,7 +108,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .dside { display: flex; flex-direction: column; gap: 8px; min-width: 0; position: sticky; top: 12px; }
 .dtabs { display: flex; width: 100%; } .dtabs button { flex: 1; }
 .dside .inspector, .dside .layers { max-height: calc(100vh - 140px); }
-body.cf-focus .shell { grid-template-columns: 0 1fr; } body.cf-focus .side { display: none; } body.cf-focus .main { padding-left: 18px; padding-right: 18px; }
+body.cf-focus .shell { grid-template-columns: minmax(0, 1fr); } body.cf-focus .side { display: none; } body.cf-focus .main { padding-left: 18px; padding-right: 18px; }
 .layers { max-height: calc(100vh - 170px); overflow: auto; }
 .layer { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: var(--text-sm); cursor: pointer; border-radius: 6px; }
 .layer:hover { background: var(--surface-2); }

@@ -35,3 +35,15 @@
 - Hitting a limit shows an upgrade dialog
 - After upgrade (test mode): ads disappear, limits removed, "Pro" badge in sidebar
 - Server enforces AI limits and stores plan
+
+## Designer workspace (updated)
+- Templates → Edit: check paper ~784px wide at Fit; "Bigger workspace" hides the menu (~1044px). Zoom up to 200%.
+- Right panel tabs: Properties | Elements. Clicking an element on the check switches to Properties.
+- Thin elements (lines, MICR) have an 18px minimum grab area; drag to move, handle to resize.
+
+## Navigation
+- Header back arrow returns to the previous screen; Android hardware back does the same (exits at root).
+
+## Printing
+- Write → Print: records the check, then opens the browser print dialog. If printing is blocked (embedded preview), a toast appears and the PDF downloads instead.
+- Android: PDFs go to THE PRINT IMP (CheckPrinter plugin) → system print at 100% scale, no margins.
