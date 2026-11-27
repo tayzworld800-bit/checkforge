@@ -2,12 +2,13 @@ services:
   - type: web
     name: checkforge
     runtime: docker
-    plan: starter            # paid plan needed for a persistent disk
+    plan: free               # testing: data resets when the server sleeps or redeploys
     healthCheckPath: /api/health
-    disk:
-      name: data
-      mountPath: /data
-      sizeGB: 1
+    # For real customers, switch to `plan: starter` and add a disk:
+    # disk:
+    #   name: data
+    #   mountPath: /data
+    #   sizeGB: 1
     envVars:
       - key: ANTHROPIC_API_KEY
         sync: false          # paste your key in the Render dashboard
