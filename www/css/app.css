@@ -356,7 +356,9 @@ body.has-native-ad .main { padding-bottom: 72px; }
   .stage-wrap.editing .stage { min-height: 0; }
   .esheet, .esheet.left { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 42vh; overflow-y: auto; z-index: 60; }
   .esheet .es-hint { display: none; }
-  .esheet { gap: 6px; padding: 8px 10px; }
+  .esheet { gap: 6px; padding: 8px 10px 0; }
+  .esheet #esDone { position: sticky; bottom: 0; margin: 0 -10px; border-radius: 0 0 12px 12px; flex: none; min-height: 44px; }
+  .esheet .es-move .dpad .btn { width: 40px; height: 40px; }
   .stage-wrap.editing { padding-bottom: 0; }
   body:has(.stage-wrap.editing) .main { padding-bottom: 46vh; }
 }
@@ -394,3 +396,19 @@ body.has-native-ad .main { padding-bottom: 72px; }
 .scan-saved { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .scan-thumb { display: flex; flex-direction: column; gap: 6px; }
 .scan-thumb img { width: 100%; aspect-ratio: 2.43; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: #222; }
+/* smart alignment guides while dragging */
+.ov-guide { position: absolute; pointer-events: none; z-index: 3; background: #e0448a; }
+.ov-guide.x { top: 0; bottom: 0; width: 1px; }
+.ov-guide.y { left: 0; right: 0; height: 1px; }
+/* scan: outlines of detected fields */
+.scan-stage { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+.scan-stage canvas { display: block; }
+.scan-marks { position: absolute; inset: 0; pointer-events: none; }
+.scan-mark { position: absolute; border: 1.5px solid rgba(29,107,87,.75); background: rgba(29,107,87,.08); border-radius: 2px; transition: background .15s, border-color .15s; }
+.scan-mark span { position: absolute; left: -1px; top: -15px; font: 600 9px/14px var(--font-body, sans-serif); background: rgba(29,107,87,.9); color: #fff; padding: 0 4px; border-radius: 2px; white-space: nowrap; }
+.scan-mark.hl { border-color: #e0448a; background: rgba(224,68,138,.16); }
+.scan-mark.hl span { background: #e0448a; }
+.found-row { cursor: pointer; border-radius: 6px; padding: 2px 4px; margin: 0 -4px; }
+.found-row:hover { background: var(--accent-soft); }
+.scan-mark span.below { top: auto; bottom: -15px; }
+.scan-mark span.inside { top: 1px; left: auto; right: 1px; opacity: .9; }

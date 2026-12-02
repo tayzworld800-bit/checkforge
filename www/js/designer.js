@@ -122,7 +122,7 @@ export function renderDesigner(v, id) {
           <div class="stack" style="gap:6px;min-width:0"><label class="field"><span>Step</span><select class="input sm" id="esStep">${STEPS.map(([k, l]) => opt(k, l, nudgeStep)).join('')}</select></label>
             <div class="row2"><label class="field"><span>${m ? 'Shift X' : 'X'}</span><input class="input sm mono" type="number" step="0.0156" id="esX" value="${+(m ? el.nudgeX || 0 : el.x).toFixed(3)}"></label><label class="field"><span>${m ? 'Shift Y' : 'Y'}</span><input class="input sm mono" type="number" step="0.0156" id="esY" value="${+(m ? el.nudgeY || 0 : el.y).toFixed(3)}"></label></div></div></div>
         <div class="es-acts"><button class="btn sm" id="esLock" aria-pressed="${!!el.locked}">${ic(el.locked ? 'lock-open' : 'lock')} ${el.locked ? 'Unlock' : 'Lock'}</button><button class="btn sm" id="esHide">${ic(el.visible ? 'eye-off' : 'eye')} ${el.visible ? 'Hide' : 'Show'}</button>
-          <button class="btn sm icon" id="esDup" aria-label="Duplicate" title="Duplicate">${ic('copy')}</button><button class="btn sm icon danger" id="esDel" aria-label="Delete" title="Delete">${ic('trash-2')}</button></div>
+          ${m ? '' : `<button class="btn sm" id="esCenter" title="Center across the check" ${el.locked ? 'disabled' : ''}>${ic('align-horizontal-justify-center')} Center</button>`}<button class="btn sm icon" id="esDup" aria-label="Duplicate" title="Duplicate">${ic('copy')}</button><button class="btn sm icon danger" id="esDel" aria-label="Delete" title="Delete">${ic('trash-2')}</button></div>
         <button class="btn sm" id="esMore">${ic('sliders-horizontal')} All settings for this item</button>
         <button class="btn primary" id="esDone">${ic('check')} Done with this item</button>`;
       let rep = null, repT = null;
@@ -141,6 +141,7 @@ export function renderDesigner(v, id) {
       sheet.querySelector('#esLock').onclick = () => { el.locked = !el.locked; pushHist(); select(el.id); };
       sheet.querySelector('#esHide').onclick = () => { el.visible = !el.visible; pushHist(); select(el.id); };
       sheet.querySelector('#esDup').onclick = () => duplicate(el);
+      const cen = sheet.querySelector('#esCenter'); if (cen) cen.onclick = () => { const b = boxes[el.id]; if (!b) return; el.x = +(el.x + (tpl.w / 2 - (b.x + b.w / 2))).toFixed(4); drawCanvas(); updatePosFields(); pushHist(); toast('Centered across the check'); };
       sheet.querySelector('#esDel').onclick = () => remove(el);
       sheet.querySelector('#esMore').onclick = () => { const ins = v.querySelector('#dInsp'); ins.scrollIntoView({ behavior: 'smooth', block: 'start' }); ins.classList.add('flash'); setTimeout(() => ins.classList.remove('flash'), 900); ins.querySelector('input,select,textarea')?.focus({ preventScroll: true }); };
     }
@@ -157,6 +158,29 @@ export function renderDesigner(v, id) {
   const refresh = () => { drawCanvas(); };
 
   // ---------- pointer interactions ----------
+  // ---------- smart alignment guides ----------
+  function guideTargets(el) {
+    const xs = [{ v: tpl.w / 2, k: 'c' }, { v: 0.25, k: 'm' }, { v: tpl.w - 0.25, k: 'm' }], ys = [{ v: tpl.h / 2, k: 'c' }];
+    for (const o of tpl.elements) {
+      const b = boxes[o.id]; if (!b || o.id === el.id || !o.visible || o.kind === 'micr') continue;
+      xs.push({ v: b.x }, { v: b.x + b.w }, { v: b.x + b.w / 2 }); ys.push({ v: b.y }, { v: b.y + b.h }, { v: b.y + b.h / 2 });
+    }
+    return { xs, ys };
+  }
+  function applyGuides(el, d) {
+    const thr = 7 / ppi, out = [];
+    const fit = (start, size, list) => { let best = null;
+      for (const [off, p] of [[0, 'a'], [size / 2, 'c'], [size, 'b']]) for (const t of list) { const dd = t.v - (start + off); if (Math.abs(dd) <= thr && (!best || Math.abs(dd) < Math.abs(best.dd))) best = { dd, at: t.v }; }
+      return best; };
+    const bx = el.x + d.bdx, by = el.y + d.bdy;
+    const gx = fit(bx, d.bw, d.targets.xs); if (gx) { el.x = +(el.x + gx.dd).toFixed(4); out.push({ axis: 'x', at: gx.at }); }
+    const gy = fit(by, d.bh, d.targets.ys); if (gy) { el.y = +(el.y + gy.dd).toFixed(4); out.push({ axis: 'y', at: gy.at }); }
+    return out;
+  }
+  function drawGuides(list) {
+    ov.querySelectorAll('.ov-guide').forEach((g) => g.remove());
+    for (const g of list) { const d = document.createElement('div'); d.className = 'ov-guide ' + g.axis; d.style[g.axis === 'x' ? 'left' : 'top'] = g.at * ppi + 'px'; ov.appendChild(d); }
+  }
   let drag = null;
   ov.addEventListener('pointerdown', (e) => {
     if (!editing) return;
@@ -164,7 +188,9 @@ export function renderDesigner(v, id) {
     if (!box) return;
     const el = getEl(); if (!el || el.id !== box.dataset.id || el.locked) return;
     e.preventDefault();
-    drag = { el, mode: e.target.dataset.h ? 'resize' : 'move', sx: e.clientX, sy: e.clientY, ox: el.kind === 'micr' ? el.nudgeX : el.x, oy: el.kind === 'micr' ? el.nudgeY : el.y, ow: el.w, oh: el.h, moved: false };
+    const b0 = boxes[el.id] || { x: el.x, y: el.y, w: el.w || 0, h: el.h || 0 };
+    drag = { el, mode: e.target.dataset.h ? 'resize' : 'move', sx: e.clientX, sy: e.clientY, ox: el.kind === 'micr' ? el.nudgeX : el.x, oy: el.kind === 'micr' ? el.nudgeY : el.y, ow: el.w, oh: el.h, moved: false,
+      bdx: b0.x - el.x, bdy: b0.y - el.y, bw: b0.w, bh: b0.h, targets: guideTargets(el) };
     ov.setPointerCapture(e.pointerId);
   });
   ov.addEventListener('pointermove', (e) => {
@@ -174,15 +200,19 @@ export function renderDesigner(v, id) {
     const el = drag.el; drag.moved = true;
     if (drag.mode === 'move') {
       if (el.kind === 'micr') { el.nudgeX = sn(drag.ox + dx); el.nudgeY = sn(drag.oy + dy); }
-      else { el.x = clamp(sn(drag.ox + dx), -1, tpl.w); el.y = clamp(sn(drag.oy + dy), -1, tpl.h); }
+      else {
+        el.x = clamp(sn(drag.ox + dx), -1, tpl.w); el.y = clamp(sn(drag.oy + dy), -1, tpl.h);
+        // Smart guides: line up edges/centres with other elements and the check (hold Alt to skip)
+        drag.guides = e.altKey ? [] : applyGuides(el, drag);
+      }
     } else {
       el.w = Math.max(0.1, sn(drag.ow + dx));
       if (el.kind === 'rect' || el.kind === 'image') el.h = Math.max(0.05, sn(drag.oh + dy));
       if (el.kind === 'text' && !el.fit) el.size = Math.max(4, Math.round((el.size * (drag.ow + dx) / drag.ow) * 4) / 4);
     }
-    drawCanvas(); updatePosFields();
+    drawCanvas(); drawGuides(drag.guides || []); updatePosFields();
   });
-  const endDrag = () => { if (drag?.moved) pushHist(); drag = null; };
+  const endDrag = () => { if (drag?.moved) pushHist(); drag = null; ov.querySelectorAll('.ov-guide').forEach((g) => g.remove()); };
   ov.addEventListener('pointerup', endDrag); ov.addEventListener('pointercancel', endDrag);
 
   const onKey = (e) => {

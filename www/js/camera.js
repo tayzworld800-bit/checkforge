@@ -35,12 +35,17 @@ export function findCheck(gray, w, h) {
   rows.fill(0); for (let y = 0; y < h; y++) for (let x = left; x <= right; x++) if (gray[y * w + x] > t) rows[y]++;
   [top, bottom] = ext(rows, right - left + 1, 0.6); if (top < 0) return null;
   // Fill ratio: a real check is a solid bright rectangle.
-  let inside = 0; for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) if (gray[y * w + x] > t) inside++;
+  let inside = 0, glare = 0, bsum = 0; for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) { const v = gray[y * w + x]; if (v > t) { inside++; bsum += v; if (v >= 250) glare++; } }
   const area = (right - left + 1) * (bottom - top + 1); const fill = inside / area;
+  // Keystone: a tilted phone makes one end of the check taller than the other.
+  const colH = (x0, x1) => { let a = -1, b = -1; for (let y = 0; y < h; y++) { let n = 0; for (let x = x0; x <= x1; x++) if (gray[y * w + x] > t) n++; if (n > (x1 - x0 + 1) * 0.6) { if (a < 0) a = y; b = y; } } return a < 0 ? 0 : b - a + 1; };
+  const strip = Math.max(2, Math.round((right - left) * 0.08));
+  const hl = colH(left + 1, left + strip), hr = colH(right - strip, right - 1);
+  const keystone = Math.max(hl, hr) ? Math.abs(hl - hr) / Math.max(hl, hr) : 0;
   // Sharpness: mean gradient inside the check (printing and lines give strong edges when focused).
   let g = 0, n = 0;
   for (let y = top + 2; y < bottom - 2; y += 2) for (let x = left + 2; x < right - 2; x += 2) { const i = y * w + x; g += Math.abs(gray[i + 1] - gray[i - 1]) + Math.abs(gray[i + w] - gray[i - w]); n++; }
-  return { x: left, y: top, w: right - left + 1, h: bottom - top + 1, contrast, fill, sharp: n ? g / n : 0 };
+  return { x: left, y: top, w: right - left + 1, h: bottom - top + 1, contrast, fill, sharp: n ? g / n : 0, bright: inside ? bsum / inside : 0, glare: inside ? glare / inside : 0, keystone };
 }
 
 export async function openCheckCamera({ aspect = 8.5 / 3.5, onCapture }) {
@@ -102,7 +107,7 @@ export async function openCheckCamera({ aspect = 8.5 / 3.5, onCapture }) {
     const m = 0.05; r = { x: r.x - r.w * m, y: r.y - r.h * m * aspect, w: r.w * (1 + 2 * m), h: r.h * (1 + 2 * m * aspect) };
     const x = clampN(Math.round(r.x), 0, vw - 1), y = clampN(Math.round(r.y), 0, vh - 1), w = clampN(Math.round(r.w), 1, vw - x), h = clampN(Math.round(r.h), 1, vh - y);
     const out = document.createElement('canvas'); const k = Math.min(1, 2400 / w); out.width = Math.round(w * k); out.height = Math.round(h * k);
-    out.getContext('2d').drawImage(video, x, y, w, h, 0, 0, out.width, out.height);
+    out.getContext('2d', { willReadFrequently: true }).drawImage(video, x, y, w, h, 0, 0, out.width, out.height);
     bg.classList.add('shot'); navigator.vibrate?.(40);
     const url = out.toDataURL('image/jpeg', 0.9);
     setTimeout(() => { close(); onCapture(url, { width: out.width, height: out.height, auto: !!box }); }, 260);
@@ -132,8 +137,10 @@ export async function openCheckCamera({ aspect = 8.5 / 3.5, onCapture }) {
       lastFound = b;
       if (touches || cover > 1.12) say('Move the phone back a little', 'adjust');
       else if (cover < 0.72) say('Move closer to the check', 'adjust');
-      else if (Math.abs(ar / aspect - 1) > 0.22) say('Hold the phone flat above the check', 'adjust');
+      else if (Math.abs(ar / aspect - 1) > 0.22 || f.keystone > 0.09) say('Hold the phone flat, straight above the check', 'adjust');
       else if (off > 0.09) say('Center the check in the frame', 'adjust');
+      else if (f.bright < 95) say(caps.torch && !torch ? 'Too dark — tap the flashlight or add light' : 'Too dark — find more light', 'adjust');
+      else if (f.glare > 0.06 && f.glare < 0.55) say(torch ? 'Glare — turn off the flashlight' : 'Glare — tilt slightly away from the light', 'adjust');
       else {
         const moved = last ? Math.max(Math.abs(b.x - last.x), Math.abs(b.y - last.y), Math.abs(b.w - last.w)) / G.w : 1;
         bestSharp = Math.max(bestSharp * 0.995, f.sharp);
