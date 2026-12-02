@@ -85,9 +85,15 @@ export function readFileAsDataURL(file) {
 export function loadImage(src) {
   return new Promise((res, rej) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = rej; i.src = src; });
 }
+/** Where native PDF output goes: null = Android/iOS print dialog, 'printimp' = the PRINT IMP app. */
+export const printRoute = { via: null };
 export function downloadBlob(blob, name) {
   // Native app: send PDFs straight to the AirPrint bridge at 100% scale.
   const CP = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.CheckPrinter;
+  if (CP && /pdf/.test(blob.type || name) && printRoute.via === 'printimp' && CP.sendToPrintImp) {
+    // Hand the unshifted PDF to the PRINT IMP app, which applies its own per-tray alignment.
+    const r = new FileReader(); r.onload = () => CP.sendToPrintImp({ data: String(r.result).split(',')[1], jobName: name }).catch(() => {}); r.readAsDataURL(blob); return;
+  }
   if (CP && /pdf/.test(blob.type || name)) {
     const r = new FileReader(); r.onload = () => CP.printPDF({ data: String(r.result).split(',')[1], jobName: name }).catch(() => {}); r.readAsDataURL(blob); return;
   }

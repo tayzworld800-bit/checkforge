@@ -1,6 +1,6 @@
 import { S, emit, getAccount, getTemplate, activePrinter, newDraft , checkingAccounts } from './state.js';
 import { renderCheck, buildContext, micrString, micrPreviewText } from './render.js';
-import { esc, money, uid, amountToWords, validRouting, todayISO } from './util.js';
+import { esc, money, uid, amountToWords, validRouting, todayISO, printRoute } from './util.js';
 import { icons, ic, toast, opt, bindInputs } from './ui.js';
 import { checksPDF } from './pdf.js';
 import { allow } from './plan.js';
@@ -11,11 +11,15 @@ const batch = [];
 let wRO = null;
 
 export function printViaBrowser(jobs, printer, autoPrint = true) {
-  // Native app (THE PRINT IMP on Android, AirPrint bridge on iOS): build the calibrated PDF
+  // Native app (Android print bridge, AirPrint bridge on iOS): build the calibrated PDF
   // and send it to the system print dialog at 100% actual size. WebView window.print() is unreliable there.
+  // With "Send to PRINT IMP" on, the PDF goes out unshifted and PRINT IMP applies its own alignment.
   if (window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.CheckPrinter) {
-    toast('Preparing check for printing…');
-    return checksPDF(jobs.map((j, i) => ({ ...j, slot: j.slot ?? i })), { printer, preprinted: jobs[0]?.pre, name: 'checkforge-print.pdf' });
+    const viaImp = printer?.route === 'printimp' && !!window.Capacitor.Plugins.CheckPrinter.sendToPrintImp;
+    toast(viaImp ? 'Sending checks to PRINT IMP…' : 'Preparing check for printing…');
+    const pr = viaImp ? { ...printer, offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 } : printer;
+    printRoute.via = viaImp ? 'printimp' : null;
+    return checksPDF(jobs.map((j, i) => ({ ...j, slot: j.slot ?? i })), { printer: pr, preprinted: jobs[0]?.pre, name: 'checkforge-print.pdf' }).finally(() => { printRoute.via = null; });
   }
   const root = document.getElementById('printRoot'); const p = printer || {};
   const sx = p.scaleX || 1, sy = p.scaleY || 1;
@@ -31,7 +35,7 @@ export function printViaBrowser(jobs, printer, autoPrint = true) {
 // Print button: phones send a 100%-scale PDF straight to the system print dialog (Android PrintManager / AirPrint).
 // Browsers use the print dialog; if the page is embedded somewhere that blocks printing, fall back to a PDF download.
 export async function printJobs(jobs, printer, name) {
-  if (window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.CheckPrinter) return printViaBrowser(jobs, printer); // THE PRINT IMP / AirPrint
+  if (window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.CheckPrinter) return printViaBrowser(jobs, printer); // Android print bridge / PRINT IMP / AirPrint
   printViaBrowser(jobs, printer, false);
   const embedded = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
   await new Promise((r) => setTimeout(r, 60));

@@ -1,12 +1,16 @@
 package com.checkforge.app;
 
-// THE PRINT IMP — a Khaotic Neural collaboration.
-// CheckForge's Android printer bridge. Same JS name and methods as the iOS
+// CheckForge's Android printer bridge. Pairs with PRINT IMP — a Foundations of Chaos product. Same JS name and methods as the iOS
 // CheckPrinter plugin, so every check PDF (already shifted and scaled by the
 // saved calibration) goes straight to Android's print system at 100% actual
 // size: US Letter, portrait, no margins, no fit-to-page.
 
+import android.content.ClipData;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import androidx.core.content.FileProvider;
+import java.io.File;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
@@ -31,7 +35,9 @@ import java.io.OutputStream;
 @CapacitorPlugin(name = "CheckPrinter")
 public class PrintImpPlugin extends Plugin {
 
-    public static final String DISPLAY_NAME = "THE PRINT IMP — a Khaotic Neural collaboration";
+    public static final String DISPLAY_NAME = "CheckForge print bridge — pairs with PRINT IMP, a Foundations of Chaos product";
+    public static final String PRINT_IMP_PACKAGE = "com.foundationsofchaos.printimp";
+    public static final String PRINT_IMP_ACTION = "com.foundationsofchaos.printimp.PRINT";
 
     /** Tells the web app what this bridge can do. */
     @PluginMethod
@@ -82,6 +88,45 @@ public class PrintImpPlugin extends Plugin {
                 call.reject("Couldn't start printing: " + e.getMessage());
             }
         });
+    }
+
+    /** Is the PRINT IMP app installed? */
+    @PluginMethod
+    public void printImpStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        boolean ok;
+        try { getContext().getPackageManager().getPackageInfo(PRINT_IMP_PACKAGE, 0); ok = true; } catch (Exception e) { ok = false; }
+        r.put("installed", ok);
+        call.resolve(r);
+    }
+
+    /** Sends an unshifted check PDF to PRINT IMP, which applies its own per-tray alignment and prints. */
+    @PluginMethod
+    public void sendToPrintImp(PluginCall call) {
+        String b64 = call.getString("data");
+        if (b64 == null || b64.isEmpty()) { call.reject("missing data"); return; }
+        try {
+            byte[] pdf = Base64.decode(b64, Base64.DEFAULT);
+            String name = call.getString("jobName", "CheckForge checks");
+            if (!name.toLowerCase().endsWith(".pdf")) name = name + ".pdf";
+            File dir = new File(getContext().getCacheDir(), "printimp"); dir.mkdirs();
+            File f = new File(dir, name.replaceAll("[^A-Za-z0-9._ -]", "_"));
+            try (FileOutputStream o = new FileOutputStream(f)) { o.write(pdf); }
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent i = new Intent(PRINT_IMP_ACTION);
+            i.setPackage(PRINT_IMP_PACKAGE);
+            i.setDataAndType(uri, "application/pdf");
+            i.putExtra(Intent.EXTRA_STREAM, uri);
+            i.putExtra("source", "CheckForge");
+            i.setClipData(ClipData.newRawUri(name, uri));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(i);
+            JSObject r = new JSObject(); r.put("sent", true); call.resolve(r);
+        } catch (android.content.ActivityNotFoundException e) {
+            call.reject("PRINT IMP isn't installed");
+        } catch (Exception e) {
+            call.reject("Couldn't open PRINT IMP: " + e.getMessage());
+        }
     }
 
     /** Hands the finished PDF to the print system unchanged, so pages keep their exact size. */

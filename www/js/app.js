@@ -382,15 +382,17 @@ function detectEnv() {
   const androidImp = nativeBridge && window.Capacitor.getPlatform?.() === 'android';
   return { os, br, nativeBridge, androidImp };
 }
+let impInstalled = false;
 function renderPrinter(v) {
-  const env = detectEnv(); const p = activePrinter(); const tpl = S.templates[0];
+  const env = detectEnv();
+  if (env.androidImp && window.Capacitor.Plugins.CheckPrinter.printImpStatus) window.Capacitor.Plugins.CheckPrinter.printImpStatus().then((r) => { const was = impInstalled; impInstalled = !!r?.installed; if (was !== impInstalled && v.isConnected) { drawP(); icons(); } }).catch(() => {}); const p = activePrinter(); const tpl = S.templates[0];
   const meas = { ax: '', ay: '', bx: '', by: '' };
   const drawP = () => {
     const pr = activePrinter(); const hint = classifyPrinter(pr.model);
     v.innerHTML = header('Printer setup', 'Line checks up exactly: detect your printer, then calibrate offset and scale.', `<button class="btn" id="pAdd">${ic('plus')} Add printer</button>`) + `
     <div class="split"><div class="stack">
       <div class="card"><div class="card-h"><h3>1 · Detect printer</h3><select class="input" id="pSel" style="width:220px">${S.printers.map((x) => opt(x.id, x.name, pr.id)).join('')}</select></div><div class="card-b stack">
-        <div class="banner info">${ic('monitor-smartphone')}<div>Detected <strong>${env.os}</strong> · <strong>${env.br}</strong>. ${env.androidImp ? 'Printing runs through <strong>THE PRINT IMP</strong> (a Khaotic Neural collaboration): checks go to the Android print dialog at 100% actual size on US Letter with no margins. Choose your printer there, then type its model below so the right calibration is used.' : env.nativeBridge ? 'The native app can read the selected AirPrint / system printer name automatically.' : 'Web browsers do not reveal which printer is selected, so pick or type your model below. The native iPhone/iPad build reads the AirPrint printer name and applies its saved calibration automatically.'}</div></div>
+        <div class="banner info">${ic('monitor-smartphone')}<div>Detected <strong>${env.os}</strong> · <strong>${env.br}</strong>. ${env.androidImp ? 'Checks go to the Android print dialog at 100% actual size on US Letter with no margins. Choose your printer there, then type its model below so the right calibration is used. For automatic per-tray alignment, use PRINT IMP (below).' : env.nativeBridge ? 'The native app can read the selected AirPrint / system printer name automatically.' : 'Web browsers do not reveal which printer is selected, so pick or type your model below. The native iPhone/iPad build reads the AirPrint printer name and applies its saved calibration automatically.'}</div></div>
         <div class="row2"><label class="field"><span>Profile name</span><input class="input" data-k="name"></label><label class="field"><span>Printer make & model</span><input class="input" data-k="model" list="pModels" placeholder="e.g. HP LaserJet Pro M404n"></label></div>
         ${env.nativeBridge && !env.androidImp ? `<button class="btn" id="pNative">${ic('printer-check')} Choose AirPrint printer &amp; detect model</button>` : ''}
         <datalist id="pModels">${['HP LaserJet Pro M404n', 'HP OfficeJet Pro 9015e', 'Brother HL-L2350DW', 'Brother MFC-J4335DW', 'Canon PIXMA TR8620', 'Canon imageCLASS MF445dw', 'Epson EcoTank ET-2850', 'Epson WorkForce WF-7840', 'Troy M507 MICR', 'Lexmark B2236dw'].map((x) => `<option value="${x}">`).join('')}</datalist>
@@ -407,6 +409,12 @@ function renderPrinter(v) {
         <div class="hstack"><button class="btn primary" id="pApply">Calculate & save calibration</button><span class="hint" id="pMsg"></span></div>
       </div></div>
     </div><div class="stack">
+      <div class="card"><div class="card-h"><h3>PRINT IMP</h3>${pr.route === 'printimp' ? '<span class="pill green">On</span>' : ''}</div><div class="card-b stack">
+        <div class="hstack" style="align-items:flex-start;gap:12px"><img src="img/print-imp-mark.png" alt="" width="44" height="44" style="border-radius:10px;flex:none"><p class="small muted" style="margin:0">PRINT IMP, a Foundations of Chaos product, is CheckForge's companion printer app. It finds network printers, measures each tray with your camera and lines checks up to within 1/64". Each app also works on its own.</p></div>
+        ${env.androidImp ? (impInstalled ? `<label class="hstack small" style="gap:8px"><input type="checkbox" id="pImp" ${pr.route === 'printimp' ? 'checked' : ''}> Send this printer's checks to PRINT IMP (it applies its own alignment)</label>` : `<div class="small muted">PRINT IMP isn't installed on this phone. Install it, then come back here to turn on hand-off.</div>`) : ''}
+        <label class="btn sm" style="width:max-content">${ic('upload')} Import PRINT IMP profile<input type="file" id="pImpFile" accept=".json,application/json" hidden></label>
+        <span class="hint" id="pImpMsg">Copies a PRINT IMP alignment (.printimp.json) into this printer's offset and scale.</span>
+      </div></div>
       <div class="card"><div class="card-h"><h3>Current calibration</h3>${pr.calibrated ? '<span class="pill green">Calibrated</span>' : '<span class="pill amber">Not calibrated</span>'}</div><div class="card-b stack">
         <div class="row2"><label class="field"><span>Horizontal offset (in)</span><input class="input mono" data-k="offsetX" data-type="num" type="number" step="0.0156"></label><label class="field"><span>Vertical offset (in)</span><input class="input mono" data-k="offsetY" data-type="num" type="number" step="0.0156"></label></div>
         <div class="row2"><label class="field"><span>Horizontal scale</span><input class="input mono" data-k="scaleX" data-type="num" type="number" step="0.001"></label><label class="field"><span>Vertical scale</span><input class="input mono" data-k="scaleY" data-type="num" type="number" step="0.001"></label></div>
@@ -423,6 +431,21 @@ function renderPrinter(v) {
       try { const r = await window.Capacitor.Plugins.CheckPrinter.pickPrinter(); pr.name = r.name || pr.name; pr.model = r.makeAndModel || r.name || ''; pr.type = classifyPrinter(pr.model).type; emit(); drawP(); icons(); toast('Detected ' + (pr.model || pr.name)); }
       catch (e) { toast('No printer selected'); }
     });
+    v.querySelector('#pImp')?.addEventListener('change', (e) => { pr.route = e.target.checked ? 'printimp' : ''; emit(); drawP(); icons(); toast(e.target.checked ? 'Checks will print through PRINT IMP' : 'Checks will use the Android print dialog'); });
+    v.querySelector('#pImpFile').onchange = async (e) => {
+      const f = e.target.files[0]; if (!f) return; const msg = v.querySelector('#pImpMsg');
+      try {
+        const j = JSON.parse(await f.text()); if (j.format !== 'printimp-profiles') throw new Error('Not a PRINT IMP profile file');
+        const all = j.printers.flatMap((p) => (p.profiles || []).filter((x) => x.passes > 0).map((x) => ({ p, x })));
+        if (!all.length) throw new Error('That file has no aligned trays yet');
+        const pick = all.find(({ p, x }) => x.id === p.defaultProfile) || all.find(({ x }) => x.paper === 'check') || all[0];
+        const T = pick.x.T; const skew = Math.max(Math.abs(T.b), Math.abs(T.c));
+        // PRINT IMP: ink lands at A·p + t. CheckForge: (offset, scale) per axis, the same model without rotation/skew.
+        Object.assign(pr, { scaleX: +T.a.toFixed(5), scaleY: +T.d.toFixed(5), offsetX: +T.tx.toFixed(4), offsetY: +T.ty.toFixed(4), calibrated: true, model: pr.model || pick.p.makeModel || '', name: pr.name.startsWith('Printer') || pr.name === 'Default printer' ? pick.p.name : pr.name });
+        emit(); drawP(); icons();
+        toast(skew > 0.0015 ? 'Imported. This printer has some rotation; printing through PRINT IMP corrects that too.' : `Imported ${pick.p.name} alignment`);
+      } catch (err) { msg.textContent = err.message; }
+    };
     v.querySelector('#pSel').onchange = (e) => { S.activePrinterId = e.target.value; emit(); drawP(); icons(); };
     v.querySelector('#pAdd').onclick = () => { const n = { id: uid('prn'), name: 'Printer ' + (S.printers.length + 1), model: '', type: 'unknown', offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1, calibrated: false }; S.printers.push(n); S.activePrinterId = n.id; emit(); drawP(); icons(); };
     v.querySelector('#pCal').onclick = async () => { toast('Building alignment sheet…'); await calibrationPDF(tpl, 0); };

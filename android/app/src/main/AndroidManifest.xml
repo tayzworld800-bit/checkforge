@@ -37,6 +37,11 @@
         </provider>
     </application>
 
+    <!-- Lets CheckForge see whether the PRINT IMP companion app is installed -->
+    <queries>
+        <package android:name="com.foundationsofchaos.printimp" />
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
