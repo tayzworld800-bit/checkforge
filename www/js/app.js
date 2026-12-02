@@ -17,6 +17,7 @@ import { setApiFetch, startFresh } from './state.js';
 import { PLAN, isPro, loadPlan, onPlanChange, allow, adSlot, usage, buyPro, setTestPlan, restorePurchases, manageSubscription, isOwner, ownerUnlock } from './plan.js';
 setApiFetch(apiFetch);
 
+{ const y = document.getElementById('sfYear'); if (y) y.textContent = new Date().getFullYear(); }
 API.base = (window.CF_API || '').replace(/\/$/, '');
 
 const NAV = [

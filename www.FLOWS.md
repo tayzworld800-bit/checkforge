@@ -62,3 +62,6 @@
 ## Iteration 2 (designer + scanner)
 - Designer: smart pink alignment guides while dragging (snap to other elements' edges/centers, check center, 1/4" margins; hold Alt to skip). "Center" button in the panel. Phone panel keeps "Done with this item" pinned.
 - Scanner: printed lines and the amount box are found from the image itself (works even when the text reader misses labels), so date, payee, amount, words, memo and signature line up to the real lines. Outlines of every found field are drawn on the scan; hovering/tapping a row highlights it. Camera now warns about low light, glare and a tilted phone.
+
+## Footer
+- Every page ends with the Foundations of Chaos logo footer ("Designed & developed by", logo, copyright with current year). Hidden when printing.
