@@ -215,7 +215,7 @@ class ChatIn(BaseModel):
 @app.post("/api/ai/chat")
 def ai_chat(body: ChatIn, req: Request):
     owner = visitor(req)
-    pro = plan_of(owner) == "pro"
+    pro = has_tier(owner, "pro")
     if not pro and ai_used(owner) >= LIMITS["aiQuestionsPerMonth"]:
         return JSONResponse({"error": f"You've used your {LIMITS['aiQuestionsPerMonth']} free AI questions this month. Upgrade to Pro for unlimited answers.", "upgrade": True}, status_code=402)
     msgs = [m for m in body.messages if m.get("role") in ("user", "assistant") and m.get("content")][-16:]
@@ -251,7 +251,7 @@ class CatIn(BaseModel):
 
 @app.post("/api/ai/categorize")
 def ai_categorize(body: CatIn, req: Request):
-    if plan_of(visitor(req)) != "pro":
+    if not has_tier(visitor(req), "pro"):
         return JSONResponse({"error": "AI auto-categorizing is a Pro feature.", "upgrade": True}, status_code=402)
     cats = "\n".join(f"{c['id']}: {c['name']} (Schedule C line {c.get('line') or 'n/a'})" for c in body.categories)
     txs = "\n".join(f"{t['id']} | {t.get('type')} | {t.get('party')} | ${t.get('amount')} | memo: {t.get('memo') or ''}" for t in body.transactions[:60])
@@ -303,13 +303,34 @@ def plan_row(owner: str):
     return db.execute("SELECT plan, source, interval, expires_at, will_renew, customer FROM plans WHERE owner=?", [owner]).fetchone()
 
 
+# Plan tiers from lowest to highest. To launch a higher top tier later, add its id here and in
+# www/js/plan.js (TIERS), then map its features in FEATURE_TIER there. "owner" outranks every tier,
+# including ones added later, so the owner code always unlocks everything.
+TIERS = ["free", "pro"]
+OWNER_TIER = "owner"
+
+
+def tier_rank(plan: str) -> int:
+    if plan == OWNER_TIER:
+        return 1_000_000
+    return TIERS.index(plan) if plan in TIERS else 0
+
+
 def plan_of(owner: str) -> str:
     r = plan_row(owner)
-    if not r or r[0] != "pro":
+    if not r:
+        return "free"
+    if r[0] == OWNER_TIER:
+        return OWNER_TIER
+    if r[0] not in TIERS or r[0] == "free":
         return "free"
     if r[3] and r[3] + 86400 < time.time():  # one day of slack for renewals that arrive late
         return "free"
-    return "pro"
+    return r[0]
+
+
+def has_tier(owner: str, tier: str) -> bool:
+    return tier_rank(plan_of(owner)) >= tier_rank(tier)
 
 
 def set_plan(owner: str, plan: str, source: str, interval: str | None = None, expires_at: float | None = None, ref: str | None = None,
@@ -332,8 +353,10 @@ def get_plan(req: Request):
     owner = visitor(req)
     r = plan_row(owner)
     p = plan_of(owner)
-    return {"plan": p, "source": r[1] if r and p == "pro" else None, "interval": r[2] if r and p == "pro" else None,
-            "expiresAt": r[3] if r and p == "pro" else None, "willRenew": bool(r[4]) if r and p == "pro" else None,
+    paid = p != "free"
+    return {"plan": p, "rank": tier_rank(p), "tiers": TIERS, "ownerAvailable": bool(OWNER_CODE),
+            "source": r[1] if r and paid else None, "interval": r[2] if r and paid else None,
+            "expiresAt": r[3] if r and paid else None, "willRenew": bool(r[4]) if r and paid else None,
             "limits": LIMITS, "prices": PRICES, "aiUsed": ai_used(owner), "testMode": BILLING_TEST,
             "stripe": bool(STRIPE_KEY and STRIPE_PRICE["monthly"] and STRIPE_PRICE["yearly"]),
             "play": {"productId": PLAY_PRODUCT, "plans": {"monthly": "monthly", "yearly": "yearly"}, "accountId": account_hash(owner)}}
@@ -354,6 +377,49 @@ def billing_test(body: TestPlanIn, req: Request):
         set_plan(owner, "pro", "test", body.interval, time.time() + days * 86400, None)
     else:
         set_plan(owner, "free", "test")
+    return get_plan(req)
+
+
+# ---- Owner access: a private code (OWNER_CODE on the server) that unlocks every tier for your own account.
+OWNER_CODE = os.environ.get("OWNER_CODE", "").strip()
+_owner_fails: dict = {}
+
+
+class OwnerIn(BaseModel):
+    code: str
+
+
+def _client_ip(req: Request) -> str:
+    return (req.headers.get("x-forwarded-for", "").split(",")[0].strip() or (req.client.host if req.client else "?"))
+
+
+@app.post("/api/plan/owner")
+def owner_unlock(body: OwnerIn, req: Request):
+    owner = visitor(req)
+    if not OWNER_CODE:
+        return JSONResponse({"error": "Owner access isn't set up on this server. Add OWNER_CODE in your server settings."}, status_code=503)
+    now = time.time()
+    keys = ["o:" + owner, "ip:" + _client_ip(req)]
+    for k in keys:
+        f = _owner_fails.get(k, [0, 0.0])
+        if f[0] >= 5 and now - f[1] < 900:
+            return JSONResponse({"error": "Too many attempts. Try again in 15 minutes."}, status_code=429)
+    if not hmac.compare_digest(body.code.strip().encode(), OWNER_CODE.encode()):
+        for k in keys:
+            f = _owner_fails.get(k, [0, 0.0])
+            _owner_fails[k] = [(f[0] if now - f[1] < 900 else 0) + 1, now]
+        return JSONResponse({"error": "That code isn't right."}, status_code=401)
+    for k in keys:
+        _owner_fails.pop(k, None)
+    set_plan(owner, OWNER_TIER, "owner", None, None, None, None, False)
+    return get_plan(req)
+
+
+@app.delete("/api/plan/owner")
+def owner_off(req: Request):
+    owner = visitor(req)
+    if plan_of(owner) == OWNER_TIER:
+        set_plan(owner, "free", "owner", None, None, None, None, False)
     return get_plan(req)
 
 

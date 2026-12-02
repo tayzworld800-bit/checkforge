@@ -12,7 +12,14 @@ export const PLAN = {
   limits: { checkingAccounts: 1, checksPerMonth: 20, customDesigns: 3, aiQuestionsPerMonth: 5 },
   prices: { monthly: { amount: 9.99, label: '$9.99' }, yearly: { amount: 79.99, label: '$79.99' } },
 };
-export const isPro = () => PLAN.plan === 'pro';
+// Plan tiers from lowest to highest. To launch a higher top tier, add its id here and in server.py (TIERS),
+// then list its features in FEATURE_TIER. 'owner' (your private owner code) outranks every tier, including future ones.
+export const TIERS = ['free', 'pro'];
+export const FEATURE_TIER = { ach: 'pro', aicat: 'pro' };
+export const tierRank = (p) => (p === 'owner' ? Infinity : Math.max(0, TIERS.indexOf(p)));
+export const hasTier = (t) => tierRank(PLAN.plan) >= tierRank(t);
+export const isPro = () => hasTier('pro');
+export const isOwner = () => PLAN.plan === 'owner';
 const listeners = new Set();
 export const onPlanChange = (fn) => listeners.add(fn);
 function applyPlan(j) { if (j && j.plan) { Object.assign(PLAN, j, { loaded: true }); listeners.forEach((f) => f()); syncAds(); } }
@@ -47,6 +54,7 @@ const FEATURE_COPY = {
 
 // Returns true if the action is allowed; otherwise shows the upgrade prompt.
 export function allow(feature) {
+  if (FEATURE_TIER[feature] && hasTier(FEATURE_TIER[feature])) return true;
   if (isPro()) return true;
   const L = PLAN.limits;
   const ok = { checks: checksThisMonth() < L.checksPerMonth, accounts: checkingAccounts().length < L.checkingAccounts, designs: customDesigns() < L.customDesigns,
@@ -102,7 +110,19 @@ export async function restorePurchases() {
   if (!p) throw new Error('No CheckForge Pro subscription found on this Google account.');
   await verifyPlay(p.purchaseToken, p.productIdentifier);
 }
+export async function ownerUnlock(code) {
+  if (!API.remote) throw new Error('Connect to the CheckForge server first.');
+  const r = await apiFetch('/api/plan/owner', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Could not check the code.');
+  applyPlan(j);
+}
+export async function ownerOff() {
+  const r = await apiFetch('/api/plan/owner', { method: 'DELETE' });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Could not change plan.');
+  applyPlan(j);
+}
 export async function manageSubscription() {
+  if (PLAN.source === 'owner') return ownerOff();
   if (PLAN.source === 'google') { const NP = plugin('NativePurchases'); if (NP && isNative()) return NP.manageSubscriptions(); window.open('https://play.google.com/store/account/subscriptions', '_blank', 'noopener'); return; }
   if (PLAN.source === 'stripe') { const r = await apiFetch('/api/billing/portal', { method: 'POST' }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Could not open billing.'); (window.top || window).location.href = j.url; return; }
   if (PLAN.source === 'test') return setTestPlan('free');

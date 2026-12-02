@@ -4,6 +4,8 @@ import { icons, ic, toast, opt } from './ui.js';
 import { autoCropBox, palette, matchTemplateToPalette } from './imagetools.js';
 import { header } from './app.js';
 import { allow } from './plan.js';
+import { openCheckCamera, cameraErrorToast } from './camera.js';
+import { uid } from './util.js';
 
 let tessPromise = null;
 function loadTesseract() {
@@ -25,18 +27,19 @@ function edgeColor(img) {
 
 export function renderScan(v) {
   const st = { src: null, img: null, rot: 0, fine: 0, crop: null, bright: 0, contrast: 0, fade: 0, gray: false, maskMicr: true, mode: 'background', format: 'biz-voucher', name: 'Scanned check', found: null, out: null };
-  v.innerHTML = header('Scan a check into a template', 'Upload a scan or photo of a check. CheckForge crops it, cleans it up and finds the fields, so you can print on blank stock or line up pre-printed checks.') + `
-  <div class="steps" id="sSteps">${['Upload', 'Crop & clean', 'Detect fields', 'Create template'].map((s, i) => `<span class="step" data-s="${i}">${i + 1}. ${s}</span>`).join('')}</div>
+  v.innerHTML = header('Scan a check into a template', 'Point your camera at a check like a mobile deposit: CheckForge finds the check, takes the picture by itself, saves it, then crops it and finds every field.') + `
+  <div class="steps" id="sSteps">${['Capture', 'Crop & clean', 'Detect fields', 'Create template'].map((s, i) => `<span class="step" data-s="${i}">${i + 1}. ${s}</span>`).join('')}</div>
   <div class="split scan-split">
     <div class="stack"><div class="scan-canvas-wrap" id="sWrap" style="min-height:260px;align-items:center">
-      <div class="empty" id="sEmpty">${ic('scan-line')}<div style="margin-top:8px">Scan at 300 dpi or take a straight-on photo on a dark, plain surface.</div>
-        <div class="hstack" style="justify-content:center;margin-top:14px"><label class="btn primary">${ic('upload')} Upload scan<input type="file" accept="image/*" hidden id="sFile"></label><label class="btn">${ic('camera')} Take photo<input type="file" accept="image/*" capture="environment" hidden id="sCam"></label></div></div>
+      <div class="empty" id="sEmpty">${ic('scan-line')}<div style="margin-top:8px">Lay the check flat on a dark, plain surface in good light. The camera snaps it automatically when it's lined up and steady.</div>
+        <div class="hstack" style="justify-content:center;margin-top:14px;flex-wrap:wrap"><button class="btn primary" id="sLive">${ic('camera')} Scan with camera</button><label class="btn">${ic('upload')} Upload a photo or scan<input type="file" accept="image/*" hidden id="sFile"></label><input type="file" accept="image/*" capture="environment" hidden id="sCam"></div></div>
       <canvas id="sOut" style="display:none"></canvas></div>
       <div class="card" id="sFound" style="display:none"></div>
+      <div class="card" id="sSaved"></div>
     </div>
     <div class="card" id="sCtl" style="opacity:.5;pointer-events:none"><div class="card-b stack">
       <h3>Crop & clean</h3>
-      <div class="hstack"><button class="btn sm" id="sAuto">${ic('scan')} Auto-crop</button><button class="btn sm" id="sRotL">${ic('rotate-ccw')} 90°</button><button class="btn sm" id="sRotR">${ic('rotate-cw')} 90°</button><label class="btn sm">${ic('replace')} Replace<input type="file" accept="image/*" hidden id="sFile2"></label></div>
+      <div class="hstack"><button class="btn sm" id="sAuto">${ic('scan')} Auto-crop</button><button class="btn sm" id="sAgain">${ic('camera')} Rescan</button><button class="btn sm" id="sRotL">${ic('rotate-ccw')} 90°</button><button class="btn sm" id="sRotR">${ic('rotate-cw')} 90°</button><label class="btn sm">${ic('replace')} Replace<input type="file" accept="image/*" hidden id="sFile2"></label></div>
       <label class="field"><span>Straighten (°)</span><input type="range" min="-10" max="10" step="0.25" id="sFine" value="0"></label>
       <div class="row2"><label class="field"><span>Trim left %</span><input type="range" min="0" max="40" step="0.25" id="cL" value="0"></label><label class="field"><span>Trim right %</span><input type="range" min="0" max="40" step="0.25" id="cR" value="0"></label></div>
       <div class="row2"><label class="field"><span>Trim top %</span><input type="range" min="0" max="40" step="0.25" id="cT" value="0"></label><label class="field"><span>Trim bottom %</span><input type="range" min="0" max="40" step="0.25" id="cB" value="0"></label></div>
@@ -90,14 +93,46 @@ export function renderScan(v) {
     }
     out.style.display = ''; v.querySelector('#sEmpty').style.display = 'none';
   };
-  const load = async (file) => {
-    if (!file) return;
-    st.src = await readFileAsDataURL(file); st.img = await loadImage(st.src); st.rot = 0; st.fine = 0; st.found = null;
+  const load = async (file) => { if (file) await loadSrc(await readFileAsDataURL(file)); };
+  const loadSrc = async (src) => {
+    st.src = src; st.img = await loadImage(st.src); st.rot = 0; st.fine = 0; st.found = null;
     v.querySelector('#sCtl').style.cssText = ''; setStep(1);
     autoStraighten(); if (!recrop()) toast('Could not find the check edges — trim with the sliders');
     process(); renderFound();
   };
   ['#sFile', '#sCam', '#sFile2'].forEach((s) => (v.querySelector(s).onchange = (e) => load(e.target.files[0])));
+
+  // ---- live camera capture (mobile-deposit style) + saved scans ----
+  const saveScan = async (src) => {
+    // Keep a compact copy (max 1800px wide) of the 8 most recent captures with the workspace.
+    const im = await loadImage(src); const k = Math.min(1, 1800 / im.width); const c = document.createElement('canvas');
+    c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    const thumb = document.createElement('canvas'); const tk = 240 / im.width; thumb.width = 240; thumb.height = Math.round(im.height * tk); thumb.getContext('2d').drawImage(im, 0, 0, thumb.width, thumb.height);
+    S.scans = [{ id: uid('scan'), at: Date.now(), img: c.toDataURL('image/jpeg', 0.82), thumb: thumb.toDataURL('image/jpeg', 0.7), format: st.format }, ...(S.scans || [])].slice(0, 8);
+    emit(); renderSaved();
+  };
+  const startCamera = async () => {
+    const f = FORMATS[st.format];
+    try {
+      await openCheckCamera({ aspect: f.w / f.h, onCapture: async (url, info) => {
+        toast(info.auto ? 'Check captured and saved' : 'Picture taken and saved');
+        await saveScan(url); await loadSrc(url); detect(true);
+      } });
+    } catch (err) { cameraErrorToast(err); if (err?.message !== 'denied') v.querySelector('#sCam').click(); }
+  };
+  v.querySelector('#sLive').onclick = startCamera;
+  v.querySelector('#sAgain').onclick = startCamera;
+  function renderSaved() {
+    const box = v.querySelector('#sSaved'); const list = S.scans || [];
+    if (!list.length) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    box.innerHTML = `<div class="card-h"><h3>Saved scans</h3><span class="xs muted">${list.length} of 8 kept</span></div><div class="card-b scan-saved">${list.map((x) => `<div class="scan-thumb"><img src="${x.thumb || x.img}" alt="Scanned check from ${new Date(x.at).toLocaleString()}"><div class="xs muted">${new Date(x.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${new Date(x.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</div>
+      <div class="hstack" style="gap:4px"><button class="btn sm" data-use="${x.id}">Use</button><button class="btn sm icon danger" data-rm="${x.id}" aria-label="Delete scan">${ic('trash-2')}</button></div></div>`).join('')}</div>`;
+    box.querySelectorAll('[data-use]').forEach((b) => (b.onclick = async () => { const x = S.scans.find((y) => y.id === b.dataset.use); if (x) { await loadSrc(x.img); window.scrollTo({ top: 0, behavior: 'smooth' }); } }));
+    box.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { S.scans = S.scans.filter((y) => y.id !== b.dataset.rm); emit(); renderSaved(); }));
+    icons();
+  }
+  renderSaved();
   v.querySelector('#sAuto').onclick = () => { autoStraighten(); toast(recrop() ? `Straightened ${st.fine}° and cropped to the check edges` : 'No clear edges found'); process(); };
   v.querySelector('#sRotL').onclick = () => { st.rot -= 90; recrop(); process(); };
   v.querySelector('#sRotR').onclick = () => { st.rot += 90; recrop(); process(); };
@@ -116,15 +151,17 @@ export function renderScan(v) {
     const box = v.querySelector('#sFound');
     if (!st.found) { box.style.display = 'none'; return; }
     box.style.display = '';
-    const rows = ['payee', 'date', 'amount', 'words', 'memo', 'signature', 'number'];
-    const label = { payee: 'Pay to the order of', date: 'Date', amount: 'Amount box', words: 'Amount in words', memo: 'Memo', signature: 'Signature line', number: 'Check number' };
-    box.innerHTML = `<div class="card-h"><h3>Fields found</h3><span class="xs muted">${st.found.wordCount} words read</span></div><div class="card-b stack" style="gap:6px">${rows.map((k) => `<div class="hstack" style="justify-content:space-between"><span class="small">${label[k]}</span>${st.found[k] ? `<span class="pill green">found at ${st.found[k].x.toFixed(2)}", ${st.found[k].y.toFixed(2)}"</span>` : '<span class="pill">default position</span>'}</div>`).join('')}
+    const rows = ['payer', 'number', 'date', 'payee', 'amount', 'words', 'bank', 'fractional', 'memo', 'signature', 'micr'];
+    const label = { payer: 'Name & address', number: 'Check number', date: 'Date', payee: 'Pay to the order of', amount: 'Amount box', words: 'Amount in words', bank: 'Bank name', fractional: 'Fractional routing number', memo: 'Memo', signature: 'Signature line', micr: 'MICR line (routing, account, check #)' };
+    const n = rows.filter((k) => st.found[k]).length;
+    box.innerHTML = `<div class="card-h"><h3>Check elements</h3><span class="xs muted">${n} of ${rows.length} found · ${st.found.wordCount} words read</span></div><div class="card-b stack" style="gap:6px">${rows.map((k) => { const f = st.found[k]; return `<div class="hstack" style="justify-content:space-between;gap:8px"><span class="small">${label[k]}${f?.value ? ` <span class="mono xs muted">${esc(f.value)}</span>` : ''}</span>${f ? `<span class="pill green">found at ${f.x.toFixed(2)}", ${f.y.toFixed(2)}"</span>` : '<span class="pill">standard position</span>'}</div>`; }).join('')}
       <p class="hint" style="margin:6px 0 0">You can fine-tune every field in the designer after creating the template.</p></div>`;
   }
 
-  v.querySelector('#sOcr').onclick = async () => {
-    if (!st.img) return toast('Upload a check first');
-    if (!allow('designs')) return;
+  v.querySelector('#sOcr').onclick = () => detect(false);
+  async function detect(quiet) {
+    if (!st.img) return toast('Scan or upload a check first');
+    if (!quiet && !allow('designs')) return;
     const btn = v.querySelector('#sOcr'); btn.disabled = true; btn.innerHTML = `${ic('loader')} Reading check…`; icons(); setStep(2);
     try {
       const T = await loadTesseract();
@@ -146,13 +183,33 @@ export function renderScan(v) {
       if (sig) found.signature = { x: Math.max(f.w * 0.5, sig.x - 0.6), y: sig.y - 0.5 };
       const num = words.filter((w) => /^\d{3,6}$/.test(w.t) && w.y < f.h * 0.3 && w.x > f.w * 0.65).sort((a, b) => a.y - b.y)[0];
       if (num) found.number = { x: num.x1 - 1.2, y: num.y - 0.02, value: num.t };
-      st.found = found; renderFound(); toast(`Found ${Object.keys(found).length - 1} fields`);
+      // Fractional routing number (e.g. 90-4024/1220), usually top right; OCR may split it across words.
+      for (let i = 0; i < words.length && !found.fractional; i++) {
+        const w = words[i], nx = words[i + 1], nn = words[i + 2];
+        const sameLine = (a, b) => b && Math.abs(a.y - b.y) < 0.12 && b.x - a.x1 < 0.25;
+        let txt = w.raw, end = w;
+        if (sameLine(w, nx)) { txt += nx.raw; end = nx; if (sameLine(nx, nn)) { txt += nn.raw; end = nn; } }
+        const m = txt.replace(/\s/g, '').match(/(\d{1,2}-\d{1,4}\/\d{3,4})/);
+        if (m && w.y < f.h * 0.5) found.fractional = { x: w.x, y: w.y, value: m[1] };
+      }
+      const bank = words.find((w) => /^(BANK|CREDIT|UNION|FEDERAL|SAVINGS|TRUST|FCU|NA)$/.test(w.t) && w.y < f.h * 0.45 && w.x > f.w * 0.25);
+      if (bank) found.bank = { x: bank.x, y: bank.y };
+      const payer = words.filter((w) => w.y < f.h * 0.3 && w.x < f.w * 0.45 && /[A-Z]{2,}/.test(w.t) && !['PAY', 'TO', 'THE', 'ORDER', 'OF'].includes(w.t)).sort((a, b) => a.y - b.y || a.x - b.x)[0];
+      if (payer) found.payer = { x: payer.x, y: payer.y };
+      // MICR band: bottom 5/8". Look for a 9-digit routing number that passes the ABA checksum.
+      const aba = (r) => r.length === 9 && (3 * (+r[0] + +r[3] + +r[6]) + 7 * (+r[1] + +r[4] + +r[7]) + (+r[2] + +r[5] + +r[8])) % 10 === 0;
+      const band = words.filter((w) => w.y > f.h - 0.7);
+      const rt = band.map((w) => ({ w, d: w.raw.replace(/\D/g, '') })).find((o) => o.d.length >= 9 && [...Array(o.d.length - 8).keys()].some((s0) => aba(o.d.slice(s0, s0 + 9))));
+      if (rt) { const d = rt.d; const s0 = [...Array(d.length - 8).keys()].find((q) => aba(d.slice(q, q + 9))); found.micr = { x: rt.w.x, y: rt.w.y, value: 'routing ' + d.slice(s0, s0 + 9) }; }
+      else if (band.some((w) => /\d{6,}/.test(w.raw))) { const w = band.find((o) => /\d{6,}/.test(o.raw)); found.micr = { x: w.x, y: w.y }; }
+      st.found = found; renderFound(); toast(`Found ${Object.keys(found).length - 1} of 11 check elements`);
     } catch (err) { toast('OCR is unavailable right now — default field positions will be used'); st.found = { wordCount: 0 }; renderFound(); }
     btn.disabled = false; btn.innerHTML = `${ic('scan-text')} Detect fields`; icons();
-  };
+  }
 
   v.querySelector('#sMake').onclick = async () => {
-    if (!st.img) return toast('Upload a check first');
+    if (!st.img) return toast('Scan or upload a check first');
+    if (!allow('designs')) return;
     process(); setStep(3);
     const f = FORMATS[st.format];
     const tpl = st.format === 'personal-3up' ? makePersonalTemplate(st.name) : makeBusinessTemplate(st.name);

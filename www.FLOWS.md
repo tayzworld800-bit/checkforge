@@ -47,3 +47,14 @@
 ## Printing
 - Write → Print: records the check, then opens the browser print dialog. If printing is blocked (embedded preview), a toast appears and the PDF downloads instead.
 - Android: PDFs go to THE PRINT IMP (CheckPrinter plugin) → system print at 100% scale, no margins.
+
+## Designer edit mode (Dec 2026)
+- Elements can't move until "Edit elements" is on. A see-through panel lists every element; pick one, and only that one can be dragged or moved with the arrow pad, step size, X/Y, lock, hide, duplicate, delete. On phones the panel is a bottom sheet and the check scrolls up above it.
+
+## Camera scan
+- "Scan with camera" opens a full-screen camera with a check-shaped frame. It finds the check, waits until it is steady, takes the picture by itself, crops it, saves it under Saved scans (max 8), then detects fields. Upload stays as a fallback.
+- 11 check elements: name & address, check number, date, payee, amount box, amount in words, bank name, fractional routing number, memo, signature, MICR line.
+
+## Owner access
+- Plans & Pro → Owner access → code from the OWNER_CODE server setting unlocks every tier (owner ranks above all tiers). Wrong codes are limited to 5 per 15 minutes. "Turn off owner access" returns to Free.
+- Plans are ranked tiers (TIERS in server.py and www/js/plan.js; FEATURE_TIER maps features), so a higher tier can be added later.

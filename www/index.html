@@ -12,7 +12,7 @@
   <link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/app.css" />
   <script src="js/config.js"></script>
-  <script>window.CF_API = "__PORT_8000__"; if (window.CF_API.indexOf("__") === 0) window.CF_API = window.CF_API_URL || "";</script>
+  <script>window.CF_API = "__PORT_8000__"; if (window.CF_API.indexOf("__") === 0) { var cfNative = (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) || location.protocol === "capacitor:" || (location.protocol === "https:" && location.hostname === "localhost" && !location.port); window.CF_API = cfNative ? (window.CF_API_URL || "") : ""; }</script>
   <script src="vendor/jspdf.umd.min.js"></script>
   <script src="vendor/svg2pdf.umd.min.js"></script>
   <script src="vendor/lucide.min.js"></script>

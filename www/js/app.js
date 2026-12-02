@@ -14,7 +14,7 @@ import { renderTax, renderAssistant } from './tax.js';
 import { renderACH } from './ach.js';
 import { AUTH, apiFetch, detectServer, authRequest, signOut, deleteAccount } from './auth.js';
 import { setApiFetch, startFresh } from './state.js';
-import { PLAN, isPro, loadPlan, onPlanChange, allow, adSlot, usage, buyPro, setTestPlan, restorePurchases, manageSubscription } from './plan.js';
+import { PLAN, isPro, loadPlan, onPlanChange, allow, adSlot, usage, buyPro, setTestPlan, restorePurchases, manageSubscription, isOwner, ownerUnlock } from './plan.js';
 setApiFetch(apiFetch);
 
 API.base = (window.CF_API || '').replace(/\/$/, '');
@@ -55,7 +55,7 @@ function drawNav() {
 function drawSave() {
   const el = document.getElementById('saveState');
   const remote = API.remote;
-  const badge = PLAN.loaded && API.remote ? (isPro() ? `<span class="plan-badge pro">${ic('sparkles')} Pro</span>` : `<button class="plan-badge free" data-go-pro>${ic('sparkles')} Upgrade to Pro</button>`) : '';
+  const badge = PLAN.loaded && API.remote ? (isPro() ? `<span class="plan-badge pro">${ic(isOwner() ? 'crown' : 'sparkles')} ${isOwner() ? 'Owner' : 'Pro'}</span>` : `<button class="plan-badge free" data-go-pro>${ic('sparkles')} Upgrade to Pro</button>`) : '';
   el.innerHTML = badge + (remote ? `<span class="save-dot ${S.dirty ? 'pending' : ''}"></span>${S.dirty ? 'Saving…' : 'All changes saved'}` : `<span class="save-dot pending"></span>Local session — back up from Data & backup`);
   el.querySelector('[data-go-pro]')?.addEventListener('click', () => go('pro'));
   icons();
@@ -479,9 +479,9 @@ function renderPro(v, param) {
     v.innerHTML = header('Plans & Pro', isPro() ? 'Thanks for supporting CheckForge.' : 'Start free. Upgrade when your business needs more.') + `
     ${param === 'success' && !isPro() ? `<div class="banner ok" style="margin-bottom:16px">${ic('loader')}<div>Payment received — activating Pro. This can take a few seconds.</div></div>` : ''}
     ${isPro() ? `<div class="card pro-status" style="margin-bottom:16px"><div class="card-b hstack" style="justify-content:space-between;flex-wrap:wrap;gap:12px">
-      <div class="hstack" style="gap:14px"><div class="locked-ic on">${ic('sparkles')}</div><div><div style="font-weight:700;font-size:var(--text-lg)">You're on CheckForge Pro</div>
-      <div class="small muted">${PLAN.interval === 'yearly' ? 'Yearly' : 'Monthly'} plan${exp ? ` · ${PLAN.willRenew === false ? 'ends' : 'renews'} ${exp}` : ''}${PLAN.source === 'test' ? ' · test mode' : PLAN.source === 'google' ? ' · billed by Google Play' : PLAN.source === 'stripe' ? ' · billed by card' : ''}</div></div></div>
-      <button class="btn" id="pManage">${ic('settings')} ${PLAN.source === 'test' ? 'Switch back to Free (test)' : 'Manage subscription'}</button></div></div>` : ''}
+      <div class="hstack" style="gap:14px"><div class="locked-ic on">${ic(isOwner() ? 'crown' : 'sparkles')}</div><div><div style="font-weight:700;font-size:var(--text-lg)">${isOwner() ? 'Owner access is on' : "You're on CheckForge Pro"}</div>
+      <div class="small muted">${isOwner() ? 'Every paid feature is unlocked on this account, including any higher tier you add later. Nothing is billed.' : `${PLAN.interval === 'yearly' ? 'Yearly' : 'Monthly'} plan${exp ? ` · ${PLAN.willRenew === false ? 'ends' : 'renews'} ${exp}` : ''}${PLAN.source === 'test' ? ' · test mode' : PLAN.source === 'google' ? ' · billed by Google Play' : PLAN.source === 'stripe' ? ' · billed by card' : ''}`}</div></div></div>
+      <button class="btn" id="pManage">${ic('settings')} ${isOwner() ? 'Turn off owner access' : PLAN.source === 'test' ? 'Switch back to Free (test)' : 'Manage subscription'}</button></div></div>` : ''}
     <div class="seg pro-toggle" role="radiogroup" aria-label="Billing period">
       <button role="radio" aria-checked="${interval === 'monthly'}" class="${interval === 'monthly' ? 'on' : ''}" data-int="monthly">Monthly</button>
       <button role="radio" aria-checked="${interval === 'yearly'}" class="${interval === 'yearly' ? 'on' : ''}" data-int="yearly">Yearly <span class="save">Save ${save}%</span></button>
@@ -505,6 +505,7 @@ function renderPro(v, param) {
       ${usage().map((u) => `<div><div class="xs muted">${u.label}</div><div class="usage-n">${u.used}<small> / ${u.max}</small></div><div class="meter"><i style="width:${Math.min(100, (u.used / Math.max(1, u.max)) * 100)}%" class="${u.used >= u.max ? 'full' : ''}"></i></div></div>`).join('')}
     </div></div>` : ''}
     <div class="hstack" style="margin-top:14px;gap:16px;flex-wrap:wrap">
+      ${!isOwner() ? `<button class="btn ghost sm" id="pOwner">${ic('key-round')} Owner access</button>` : ''}
       ${native ? `<button class="btn ghost sm" id="pRestore">${ic('rotate-ccw')} Restore purchases</button>` : ''}
       ${PLAN.testMode && !native ? `<span class="xs muted">${ic('flask-conical')} Test mode: payments aren't connected yet, so the upgrade button turns on Pro instantly for testing. No card is charged.</span>` : ''}
     </div>`;
@@ -513,6 +514,12 @@ function renderPro(v, param) {
     const buy = v.querySelector('#pBuy');
     if (buy) buy.onclick = async () => { buy.disabled = true; try { await buyPro(interval); if (isPro()) toast('Welcome to Pro — ads are gone and limits are lifted'); } catch (e) { toast(e.message || 'Purchase cancelled'); } buy.disabled = false; paint(); };
     const man = v.querySelector('#pManage'); if (man) man.onclick = async () => { try { await manageSubscription(); paint(); } catch (e) { toast(e.message); } };
+    const ow = v.querySelector('#pOwner'); if (ow) ow.onclick = () => modal({ title: 'Owner access',
+      body: `<form class="stack" id="oForm"><p class="small muted" style="margin:0">Enter your private owner code to unlock every paid feature on this account for testing. The code is set on your server as OWNER_CODE.</p>
+        <label class="field"><span>Owner code</span><input class="input" type="password" id="oCode" autocomplete="off" required></label><div class="small" id="oErr" style="color:var(--color-error)"></div></form>`,
+      foot: '<button class="btn" data-close>Cancel</button><button class="btn primary" id="oGo">Unlock</button>',
+      onMount: (m, close) => { const go = async (e) => { e?.preventDefault(); const b = m.querySelector('#oGo'); b.disabled = true; try { await ownerUnlock(m.querySelector('#oCode').value); close(); toast('Owner access on: every feature unlocked'); paint(); } catch (err) { m.querySelector('#oErr').textContent = err.message; } b.disabled = false; };
+        m.querySelector('#oGo').onclick = go; m.querySelector('#oForm').onsubmit = go; setTimeout(() => m.querySelector('#oCode').focus(), 50); } });
     const rs = v.querySelector('#pRestore'); if (rs) rs.onclick = async () => { try { await restorePurchases(); toast(isPro() ? 'Pro restored' : 'No active subscription found'); paint(); } catch (e) { toast(e.message); } };
   };
   paint();

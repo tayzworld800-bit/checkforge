@@ -193,6 +193,7 @@ export const S = {
   ],
   invoices: [],
   mileage: [],
+  scans: [],
   tax: { year: new Date().getFullYear(), entity: 'single-llc', filingStatus: 'single', incomeRate: 12, stateRate: 4, otherWages: 0, estPaid: [0, 0, 0, 0], businessName: '', ein: '', state: 'CA' },
   printers: [
     { id: uid('prn'), name: 'Default printer', model: '', type: 'unknown', offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1, calibrated: false, notes: '' },
@@ -290,10 +291,11 @@ export async function restoreNative() {
 }
 export const serialize = () => ({ app: 'CheckForge', version: 1, savedAt: new Date().toISOString(),
   accounts: S.accounts, templates: S.templates, checks: S.checks, payees: S.payees, printers: S.printers, activePrinterId: S.activePrinterId,
-  categories: S.categories, transactions: S.transactions, customers: S.customers, invoices: S.invoices, mileage: S.mileage, transfers: S.transfers, ach: S.ach, tax: S.tax });
+  categories: S.categories, transactions: S.transactions, customers: S.customers, invoices: S.invoices, mileage: S.mileage, transfers: S.transfers, ach: S.ach, tax: S.tax, scans: S.scans });
 export function applyWorkspace(w) {
   if (!w || w.app !== 'CheckForge') throw new Error('Not a CheckForge workspace file');
   for (const k of ['accounts', 'templates', 'checks', 'payees', 'printers', 'categories', 'transactions', 'customers', 'invoices', 'mileage', 'transfers']) if (Array.isArray(w[k])) S[k] = w[k];
+  S.scans = Array.isArray(w.scans) ? w.scans : [];
   if (!Array.isArray(w.transfers)) S.transfers = [];
   S.ach = w.ach && Array.isArray(w.ach.payments) ? { batches: [], fileSeq: {}, ...w.ach } : { payments: [], batches: [], fileSeq: {} };
   for (const a of S.accounts) if (!a.kind) a.kind = 'checking';
@@ -311,6 +313,7 @@ export function startFresh(businessName = '') {
     routing: '', account: '', fractional: '', nextCheck: 1001, logo: '', signature: { mode: 'typed', image: '', text: '', font: 'Allura' },
     defaultTemplate: t?.id || null, color: '#1f6f5c', kind: 'checking', openingBalance: 0, openingDate: todayISO() }];
   for (const k of ['checks', 'payees', 'transactions', 'transfers', 'customers', 'invoices', 'mileage']) S[k] = [];
+  S.scans = [];
   S.ach = { payments: [], batches: [], fileSeq: {} };
   S.tax = { ...S.tax, businessName, ein: '', estPaid: [0, 0, 0, 0] };
   S.draft = null;

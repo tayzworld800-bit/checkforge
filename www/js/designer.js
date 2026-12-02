@@ -23,8 +23,9 @@ export function renderDesigner(v, id) {
   const restore = (snap0) => { for (const k of Object.keys(tpl)) delete tpl[k]; Object.assign(tpl, clone(snap0)); emit(); };
   const getEl = () => tpl.elements.find((e) => e.id === sel);
 
-  v.innerHTML = header('Check designer', `Drag anything on the check. Select an element to edit every detail, or click empty space for paper, background and security options.`,
-    `<button class="btn" id="dBack">${ic('arrow-left')} Designs</button><button class="btn" id="dFocus" aria-pressed="false">${ic('maximize-2')} <span>Bigger workspace</span></button><button class="btn" id="dTest">${ic('file-down')} Test PDF</button><button class="btn primary" id="dUse">${ic('pen-line')} Write with this design</button>`) + `
+  let editing = false, sheetSide = 'right', sheetQuery = '';
+  v.innerHTML = header('Check designer', `Turn on Edit elements, pick one item from the side panel, then drag it or use the arrows. Only the item you picked can move.`,
+    `<button class="btn" id="dBack">${ic('arrow-left')} Designs</button><button class="btn" id="dEdit" aria-pressed="false">${ic('mouse-pointer-2')} <span>Edit elements</span></button><button class="btn" id="dFocus" aria-pressed="false">${ic('maximize-2')} <span>Bigger workspace</span></button><button class="btn" id="dTest">${ic('file-down')} Test PDF</button><button class="btn primary" id="dUse">${ic('pen-line')} Write with this design</button>`) + `
   <div class="zoombar">
     <div class="hstack"><input class="input" id="dName" style="width:240px" value="${esc(tpl.name)}" aria-label="Design name">
       <button class="btn sm icon" id="dUndo" aria-label="Undo">${ic('undo-2')}</button><button class="btn sm icon" id="dRedo" aria-label="Redo">${ic('redo-2')}</button>
@@ -35,12 +36,12 @@ export function renderDesigner(v, id) {
       <div class="seg" id="dZoom"><button data-z="fit" class="on">Fit</button><button data-z="1">100%</button><button data-z="1.5">150%</button><button data-z="2">200%</button></div></div>
   </div>
   <div class="designer">
-    <div class="stack" style="min-width:0"><div class="stage" id="dStage"><div class="paper" id="dPaper"><div id="dSvg" style="width:100%;height:100%"></div><div class="guide-grid" id="dGridEl" style="display:none"></div><div class="overlay" id="dOv"></div></div></div>
-      <div class="hstack small muted" style="justify-content:space-between"><span id="dStatus">${tpl.w}" × ${tpl.h}" · red band = MICR clear zone (bottom 5/8")</span><span>Arrows nudge · Shift = ×4 · Del removes · Ctrl+D duplicates</span></div></div>
+    <div class="stack" style="min-width:0"><div class="stage-wrap" id="dWrap"><div class="stage" id="dStage"><div class="paper" id="dPaper"><div id="dSvg" style="width:100%;height:100%"></div><div class="guide-grid" id="dGridEl" style="display:none"></div><div class="overlay off" id="dOv"></div></div></div>
+        <aside class="esheet" id="dSheet" hidden aria-label="Elements panel"></aside>
+        <button class="edit-cta" id="dEditCta">${ic('mouse-pointer-2')} Tap to edit elements</button></div>
+      <div class="hstack small muted" style="justify-content:space-between;flex-wrap:wrap"><span id="dStatus">${tpl.w}" × ${tpl.h}" · red band = MICR clear zone (bottom 5/8")</span><span>Arrows nudge · Shift = ×4 · Del removes · Ctrl+D duplicates</span></div></div>
     <div class="dside">
-      <div class="seg dtabs" id="dTabs" role="tablist"><button data-tab="props" class="on" role="tab">Properties</button><button data-tab="layers" role="tab">Elements <span class="xs" id="dCount"></span></button></div>
       <div class="card inspector" id="dInsp"></div>
-      <div class="card layers-card" id="dLayersCard" style="display:none"><div class="layers" id="dLayers" style="padding:6px"></div></div>
     </div>
   </div>`;
 
@@ -60,34 +61,108 @@ export function renderDesigner(v, id) {
     const r = renderCheck(tpl, ctx(), { design: true });
     boxes = r.boxes;
     svgHost.innerHTML = r.svg.replace(/width="[^"]+in" height="[^"]+in"/, 'width="100%" height="100%"');
-    const minHit = matchMedia('(pointer: coarse)').matches ? 30 : 18;
-    const area = (e) => boxes[e.id].w * boxes[e.id].h;
-    // Larger elements go underneath so small ones (lines, labels) stay easy to grab; selected element always on top.
-    const vis = tpl.elements.filter((e) => e.visible && boxes[e.id]).sort((a, b) => (a.id === sel) - (b.id === sel) || area(b) - area(a));
+    // Edit mode only: faint outlines show where things are, but only the one item picked in the side panel can move.
+    ov.classList.toggle('off', !editing);
+    if (!editing) { ov.innerHTML = ''; return; }
+    const minHit = matchMedia('(pointer: coarse)').matches ? 34 : 18;
+    const vis = tpl.elements.filter((e) => e.visible && boxes[e.id]).sort((a, b) => (a.id === sel) - (b.id === sel));
     ov.innerHTML = vis.map((e) => {
-      const b = boxes[e.id];
-      const w = b.w * ppi, h = b.h * ppi, W = Math.max(minHit, w), H = Math.max(minHit, h);
-      return `<div class="ov-box ${e.id === sel ? 'sel' : ''} ${e.locked ? 'locked' : ''}" data-id="${e.id}" title="${esc(e.name)}" style="left:${b.x * ppi - (W - w) / 2}px;top:${b.y * ppi - (H - h) / 2}px;width:${W}px;height:${H}px">${e.id === sel ? `<span class="ov-tag">${esc(e.name)}</span>${!e.locked && e.kind !== 'micr' ? '<span class="ov-handle" data-h="1"></span>' : ''}` : ''}</div>`;
+      const b = boxes[e.id], on = e.id === sel;
+      const w = b.w * ppi, h = b.h * ppi, W = on ? Math.max(minHit, w) : Math.max(2, w), H = on ? Math.max(minHit, h) : Math.max(2, h);
+      return `<div class="ov-box ${on ? 'sel' : 'ghost'} ${e.locked ? 'locked' : ''}" data-id="${e.id}" style="left:${b.x * ppi - (W - w) / 2}px;top:${b.y * ppi - (H - h) / 2}px;width:${W}px;height:${H}px">${on ? `<span class="ov-tag">${esc(e.name)}${e.locked ? ' · locked' : ''}</span>${!e.locked && e.kind !== 'micr' ? '<span class="ov-handle" data-h="1"></span>' : ''}` : ''}</div>`;
     }).join('');
   };
+  // ---------- side panel (semi-opaque): pick one element, then move or edit it ----------
+  const sheet = v.querySelector('#dSheet');
+  const STEPS = [[1 / 64, '1/64"'], [1 / 32, '1/32"'], [1 / 16, '1/16"'], [1 / 8, '1/8"']];
+  let nudgeStep = 1 / 32;
+  const nudge = (dx, dy) => {
+    const el = getEl(); if (!el || el.locked) return;
+    if (el.kind === 'micr') { el.nudgeX = +((el.nudgeX || 0) + dx).toFixed(4); el.nudgeY = +((el.nudgeY || 0) + dy).toFixed(4); }
+    else { el.x = +clamp(el.x + dx, -1, tpl.w).toFixed(4); el.y = +clamp(el.y + dy, -1, tpl.h).toFixed(4); }
+    drawCanvas(); updatePosFields(); pushSoon();
+  };
+  const dockSheet = () => {
+    const el = getEl(), b = el && boxes[el.id];
+    if (b) sheetSide = (b.x + b.w / 2) > tpl.w * 0.55 ? 'left' : 'right'; // keep the panel off the item you're moving
+    sheet.classList.toggle('left', sheetSide === 'left');
+    showStage();
+  };
+  // Phones: the panel is a bottom sheet, so bring the check up into the clear space above it
+  const showStage = () => {
+    if (!matchMedia('(max-width: 900px)').matches) return;
+    const w = v.querySelector('#dWrap'); if (!w) return;
+    requestAnimationFrame(() => { const top = w.getBoundingClientRect().top + window.scrollY - 64; window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); });
+  };
   const drawLayers = () => {
-    v.querySelector('#dCount').textContent = tpl.elements.length;
-    v.querySelector('#dLayers').innerHTML = [...tpl.elements].reverse().map((e) => `<div class="layer ${e.id === sel ? 'on' : ''} ${e.visible ? '' : 'hidden-el'}" data-l="${e.id}">${ic(KIND_ICON[e.kind] || 'square')}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.name)}</span><span class="k">${e.dataField ? 'fill-in' : e.kind}</span></div>`).join('');
-    v.querySelectorAll('[data-l]').forEach((l) => (l.onclick = () => select(l.dataset.l)));
+    sheet.hidden = !editing; v.querySelector('#dWrap').classList.toggle('editing', editing);
+    v.querySelector('#dEditCta').hidden = editing;
+    if (!editing) return;
+    const el = getEl();
+    if (!el) {
+      const q = sheetQuery.trim().toLowerCase();
+      const list = [...tpl.elements].reverse().filter((e) => !q || e.name.toLowerCase().includes(q));
+      sheet.innerHTML = `<div class="es-h"><strong>Pick an element</strong><span class="xs muted">${tpl.elements.length}</span><span style="flex:1"></span>
+          <button class="btn ghost sm icon" id="esSide" aria-label="Move panel to the other side" title="Move panel">${ic('arrow-left-right')}</button><button class="btn ghost sm icon" id="esClose" aria-label="Stop editing" title="Stop editing">${ic('x')}</button></div>
+        <input class="input sm" id="esQ" placeholder="Search elements" value="${esc(sheetQuery)}" aria-label="Search elements">
+        <div class="es-list">${list.map((e) => `<button class="es-item ${e.visible ? '' : 'hidden-el'}" data-l="${e.id}">${ic(KIND_ICON[e.kind] || 'square')}<span class="es-n">${esc(e.name)}</span><span class="k">${e.locked ? ic('lock') : e.dataField ? 'fill-in' : e.kind}</span></button>`).join('') || '<div class="small muted" style="padding:8px">No matches</div>'}</div>`;
+      sheet.querySelectorAll('[data-l]').forEach((l) => {
+        l.onclick = () => select(l.dataset.l);
+        l.onmouseenter = () => ov.querySelector(`[data-id="${l.dataset.l}"]`)?.classList.add('hl');
+        l.onmouseleave = () => ov.querySelector(`[data-id="${l.dataset.l}"]`)?.classList.remove('hl');
+      });
+      const qi = sheet.querySelector('#esQ'); qi.oninput = (e) => { sheetQuery = e.target.value; const pos = e.target.selectionStart; drawLayers(); const n = sheet.querySelector('#esQ'); n.focus(); n.setSelectionRange(pos, pos); };
+    } else {
+      const m = el.kind === 'micr';
+      const dp = (d, icn, lbl) => `<button class="btn icon dp-${d}" data-dp="${d}" aria-label="${lbl}" ${el.locked ? 'disabled' : ''}>${ic(icn)}</button>`;
+      sheet.innerHTML = `<div class="es-h"><button class="btn ghost sm" id="esBack">${ic('chevron-left')} All elements</button><span style="flex:1"></span><button class="btn ghost sm icon" id="esSide" aria-label="Move panel to the other side" title="Move panel">${ic('arrow-left-right')}</button></div>
+        <div class="es-title">${ic(KIND_ICON[el.kind] || 'square')}<strong>${esc(el.name)}</strong><span class="k">${el.dataField ? 'fill-in' : el.kind}</span></div>
+        <p class="es-hint">${el.locked ? 'Locked. Unlock it to move.' : 'Drag it on the check, or hold an arrow.'}</p>
+        <div class="es-move"><div class="dpad">${dp('u', 'chevron-up', 'Move up')}${dp('l', 'chevron-left', 'Move left')}<span class="dp-c">${ic('move')}</span>${dp('r', 'chevron-right', 'Move right')}${dp('d', 'chevron-down', 'Move down')}</div>
+          <div class="stack" style="gap:6px;min-width:0"><label class="field"><span>Step</span><select class="input sm" id="esStep">${STEPS.map(([k, l]) => opt(k, l, nudgeStep)).join('')}</select></label>
+            <div class="row2"><label class="field"><span>${m ? 'Shift X' : 'X'}</span><input class="input sm mono" type="number" step="0.0156" id="esX" value="${+(m ? el.nudgeX || 0 : el.x).toFixed(3)}"></label><label class="field"><span>${m ? 'Shift Y' : 'Y'}</span><input class="input sm mono" type="number" step="0.0156" id="esY" value="${+(m ? el.nudgeY || 0 : el.y).toFixed(3)}"></label></div></div></div>
+        <div class="es-acts"><button class="btn sm" id="esLock" aria-pressed="${!!el.locked}">${ic(el.locked ? 'lock-open' : 'lock')} ${el.locked ? 'Unlock' : 'Lock'}</button><button class="btn sm" id="esHide">${ic(el.visible ? 'eye-off' : 'eye')} ${el.visible ? 'Hide' : 'Show'}</button>
+          <button class="btn sm icon" id="esDup" aria-label="Duplicate" title="Duplicate">${ic('copy')}</button><button class="btn sm icon danger" id="esDel" aria-label="Delete" title="Delete">${ic('trash-2')}</button></div>
+        <button class="btn sm" id="esMore">${ic('sliders-horizontal')} All settings for this item</button>
+        <button class="btn primary" id="esDone">${ic('check')} Done with this item</button>`;
+      let rep = null, repT = null;
+      const stop = () => { clearTimeout(repT); clearInterval(rep); rep = repT = null; };
+      sheet.querySelectorAll('[data-dp]').forEach((b) => {
+        const mv = () => { const s0 = nudgeStep; ({ u: () => nudge(0, -s0), d: () => nudge(0, s0), l: () => nudge(-s0, 0), r: () => nudge(s0, 0) })[b.dataset.dp](); };
+        b.onpointerdown = (e) => { e.preventDefault(); stop(); mv(); repT = setTimeout(() => (rep = setInterval(mv, 70)), 380); };
+        b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+        b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mv(); } };
+      });
+      sheet.querySelector('#esStep').onchange = (e) => { nudgeStep = Number(e.target.value); };
+      const setXY = (k, val) => { if (Number.isNaN(val)) return; if (m) el[k === 'x' ? 'nudgeX' : 'nudgeY'] = val; else el[k] = val; drawCanvas(); updatePosFields(); pushSoon(); };
+      sheet.querySelector('#esX').oninput = (e) => setXY('x', parseFloat(e.target.value));
+      sheet.querySelector('#esY').oninput = (e) => setXY('y', parseFloat(e.target.value));
+      sheet.querySelector('#esBack').onclick = sheet.querySelector('#esDone').onclick = () => select(null);
+      sheet.querySelector('#esLock').onclick = () => { el.locked = !el.locked; pushHist(); select(el.id); };
+      sheet.querySelector('#esHide').onclick = () => { el.visible = !el.visible; pushHist(); select(el.id); };
+      sheet.querySelector('#esDup').onclick = () => duplicate(el);
+      sheet.querySelector('#esDel').onclick = () => remove(el);
+      sheet.querySelector('#esMore').onclick = () => { const ins = v.querySelector('#dInsp'); ins.scrollIntoView({ behavior: 'smooth', block: 'start' }); ins.classList.add('flash'); setTimeout(() => ins.classList.remove('flash'), 900); ins.querySelector('input,select,textarea')?.focus({ preventScroll: true }); };
+    }
+    sheet.querySelector('#esSide').onclick = () => { sheetSide = sheetSide === 'left' ? 'right' : 'left'; sheet.classList.toggle('left', sheetSide === 'left'); };
+    sheet.querySelector('#esClose')?.addEventListener('click', () => setEditing(false));
     icons();
   };
-  const showTab = (t) => { v.querySelectorAll('#dTabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t)); v.querySelector('#dInsp').style.display = t === 'props' ? '' : 'none'; v.querySelector('#dLayersCard').style.display = t === 'layers' ? '' : 'none'; };
-  const select = (id) => { sel = id; drawCanvas(); drawLayers(); drawInspector(); if (id) showTab('props'); };
+  const select = (id) => { if (id && !editing) { editing = true; syncEditBtn(); } sel = id; drawCanvas(); if (id) dockSheet(); drawLayers(); drawInspector(); };
+  const editBtn = v.querySelector('#dEdit');
+  const syncEditBtn = () => { editBtn.setAttribute('aria-pressed', String(editing)); editBtn.classList.toggle('primary', editing); editBtn.querySelector('span').textContent = editing ? 'Done editing' : 'Edit elements'; };
+  const setEditing = (on) => { editing = on; if (!on) sel = null; syncEditBtn(); drawCanvas(); drawLayers(); drawInspector(); if (on) showStage(); };
+  editBtn.onclick = () => setEditing(!editing);
+  v.querySelector('#dEditCta').onclick = () => setEditing(true);
   const refresh = () => { drawCanvas(); };
 
   // ---------- pointer interactions ----------
   let drag = null;
   ov.addEventListener('pointerdown', (e) => {
-    const box = e.target.closest('.ov-box');
-    if (!box) { if (sel) select(null); return; }
-    const el = tpl.elements.find((x) => x.id === box.dataset.id); if (!el) return;
-    if (sel !== el.id) select(el.id);
-    if (el.locked) return;
+    if (!editing) return;
+    const box = e.target.closest('.ov-box.sel'); // only the item picked in the side panel moves
+    if (!box) return;
+    const el = getEl(); if (!el || el.id !== box.dataset.id || el.locked) return;
     e.preventDefault();
     drag = { el, mode: e.target.dataset.h ? 'resize' : 'move', sx: e.clientX, sy: e.clientY, ox: el.kind === 'micr' ? el.nudgeX : el.x, oy: el.kind === 'micr' ? el.nudgeY : el.y, ow: el.w, oh: el.h, moved: false };
     ov.setPointerCapture(e.pointerId);
@@ -115,12 +190,12 @@ export function renderDesigner(v, id) {
     const tag = document.activeElement?.tagName; if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.querySelector('.modal-bg')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
-    const el = getEl(); if (!el) return;
+    const el = editing && getEl(); if (!el) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicate(el); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); remove(el); return; }
     const step = (snap || 1 / 64) * (e.shiftKey ? 4 : 1);
     const mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-    if (mv && !el.locked) { e.preventDefault(); if (el.kind === 'micr') { el.nudgeX = +(el.nudgeX + mv[0]).toFixed(4); el.nudgeY = +(el.nudgeY + mv[1]).toFixed(4); } else { el.x = +(el.x + mv[0]).toFixed(4); el.y = +(el.y + mv[1]).toFixed(4); } drawCanvas(); updatePosFields(); pushSoon(); }
+    if (mv && !el.locked) { e.preventDefault(); nudge(mv[0], mv[1]); }
   };
   document.addEventListener('keydown', onKey);
   const undo = () => { if (hi > 0) { hi--; restore(hist[hi]); if (!getEl()) sel = null; drawCanvas(); drawLayers(); drawInspector(); } };
@@ -130,7 +205,10 @@ export function renderDesigner(v, id) {
 
   // ---------- inspector ----------
   const posKeys = ['x', 'y', 'w', 'h', 'nudgeX', 'nudgeY', 'size'];
-  const updatePosFields = () => { const el = getEl(); if (!el) return; posKeys.forEach((k) => { const i = v.querySelector(`#dInsp [data-k="${k}"]`); if (i && document.activeElement !== i) i.value = el[k]; }); micrSpec(); };
+  const updatePosFields = () => { const el = getEl(); if (!el) return;
+    const sx = sheet.querySelector('#esX'), sy = sheet.querySelector('#esY'), m = el.kind === 'micr';
+    if (sx && document.activeElement !== sx) sx.value = +(m ? el.nudgeX || 0 : el.x).toFixed(3); if (sy && document.activeElement !== sy) sy.value = +(m ? el.nudgeY || 0 : el.y).toFixed(3);
+    posKeys.forEach((k) => { const i = v.querySelector(`#dInsp [data-k="${k}"]`); if (i && document.activeElement !== i) i.value = el[k]; }); micrSpec(); };
   const micrSpec = () => {
     const el = getEl(); const box = v.querySelector('#micrSpec'); if (!el || el.kind !== 'micr' || !box) return;
     const bottom = 0.1875 - (el.nudgeY || 0); const ok = bottom >= 0.125 && bottom <= 0.25;
@@ -244,7 +322,6 @@ export function renderDesigner(v, id) {
   v.querySelector('#dTok').onchange = (e) => { showTokens = e.target.checked; drawCanvas(); };
   v.querySelector('#dGrid').onchange = (e) => { grid = e.target.checked; drawCanvas(); };
   v.querySelector('#dSnap').onchange = (e) => { snap = Number(e.target.value); };
-  v.querySelectorAll('#dTabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
   const focusBtn = v.querySelector('#dFocus');
   const setFocus = (on) => { document.body.classList.toggle('cf-focus', on); focusBtn.setAttribute('aria-pressed', String(on)); focusBtn.querySelector('span').textContent = on ? 'Show menu' : 'Bigger workspace'; drawCanvas(); };
   focusBtn.onclick = () => setFocus(!document.body.classList.contains('cf-focus'));
@@ -259,6 +336,7 @@ export function renderDesigner(v, id) {
     if (k === 'logo') { logoFlow(); return; }
     tpl.elements.push(el); pushHist(); select(el.id);
   }));
+
   v.querySelector('#dBack').onclick = () => { if (!window.cfBack?.()) window.cfGo('templates'); };
   v.querySelector('#dUse').onclick = () => { S.draft = null; const a = previewAcct; a.defaultTemplate = tpl.id; emit(); S.draft = null; window.cfGo('write'); setTimeout(() => {}, 0); };
   v.querySelector('#dTest').onclick = async () => { toast('Building test PDF…'); await checksPDF([{ tpl, ctx: ctx(), check: {}, slot: 0 }], { printer: activePrinter(), name: `${tpl.name.replace(/\W+/g, '-')}-test.pdf` }); };
