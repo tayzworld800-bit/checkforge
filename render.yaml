@@ -34,3 +34,8 @@ services:
       # Your private owner code: unlocks every paid tier on your own account (Plans & Pro > Owner access)
       - key: OWNER_CODE
         sync: false
+      # Evil Genius Mode prices (USD). Match them on the checkforge_pro subscription in Play Console.
+      - key: EVIL_PRICE_MONTHLY
+        value: "9.99"
+      - key: EVIL_PRICE_YEARLY
+        value: "79.99"

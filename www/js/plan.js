@@ -1,4 +1,4 @@
-// Free vs Pro: plan status from the server, feature limits, upgrade prompts, ads and in-app purchases.
+// Free vs Evil Genius Mode: plan status from the server, feature limits, upgrade prompts, ads and in-app purchases.
 import { S, API, checkingAccounts } from './state.js';
 import { apiFetch } from './auth.js';
 import { esc } from './util.js';
@@ -7,26 +7,33 @@ import { ic, modal, toast } from './ui.js';
 const isNative = () => !!window.Capacitor?.isNativePlatform?.();
 const plugin = (name) => { try { return window.Capacitor?.registerPlugin?.(name) || window.Capacitor?.Plugins?.[name] || null; } catch (e) { return null; } };
 
+// Owner edition: a private build for the owner's own phone (scripts/build-owner.sh). Every paid feature is on and no ads load.
+// It installs next to the regular app as "CheckForge Owner". Don't share that APK.
+export const OWNER_EDITION = window.CF_EDITION === 'owner';
 export const PLAN = {
-  plan: 'free', source: null, interval: null, expiresAt: null, willRenew: null, aiUsed: 0, testMode: false, stripe: false, play: null, loaded: false,
-  limits: { checkingAccounts: 1, checksPerMonth: 20, customDesigns: 3, aiQuestionsPerMonth: 5 },
+  plan: OWNER_EDITION ? 'owner' : 'free', source: null, interval: null, expiresAt: null, willRenew: null, aiUsed: 0, testMode: false, stripe: false, play: null, loaded: false,
+  limits: { checkingAccounts: null, checksPerMonth: null, customDesigns: null, aiQuestionsPerMonth: null }, // null = unlimited; everything is free
   prices: { monthly: { amount: 9.99, label: '$9.99' }, yearly: { amount: 79.99, label: '$79.99' } },
 };
 // Plan tiers from lowest to highest. To launch a higher top tier, add its id here and in server.py (TIERS),
 // then list its features in FEATURE_TIER. 'owner' (your private owner code) outranks every tier, including future ones.
 export const TIERS = ['free', 'pro'];
-export const FEATURE_TIER = { ach: 'pro', aicat: 'pro' };
+// Every current feature is free. List Evil Genius Mode features here as you add them, e.g. { myFeature: 'pro' },
+// then gate them with allow('myFeature') and add a line to FEATURE_COPY.
+export const FEATURE_TIER = {};
+export const PAID_NAME = 'Evil Genius Mode';
 export const tierRank = (p) => (p === 'owner' ? Infinity : Math.max(0, TIERS.indexOf(p)));
 export const hasTier = (t) => tierRank(PLAN.plan) >= tierRank(t);
 export const isPro = () => hasTier('pro');
 export const isOwner = () => PLAN.plan === 'owner';
 const listeners = new Set();
 export const onPlanChange = (fn) => listeners.add(fn);
-function applyPlan(j) { if (j && j.plan) { Object.assign(PLAN, j, { loaded: true }); listeners.forEach((f) => f()); syncAds(); } }
+function applyPlan(j) { if (j && OWNER_EDITION) j = { ...j, plan: 'owner', source: 'edition' }; if (j && j.plan) { Object.assign(PLAN, j, { loaded: true }); listeners.forEach((f) => f()); syncAds(); } }
 
 export async function loadPlan() {
-  if (!API.remote) { PLAN.loaded = true; return PLAN; }
+  if (!API.remote) { PLAN.loaded = true; if (OWNER_EDITION) applyPlan({ plan: 'owner' }); return PLAN; }
   try { const r = await apiFetch('/api/plan'); if (r.ok) applyPlan(await r.json()); } catch (e) {}
+  if (OWNER_EDITION && !PLAN.loaded) applyPlan({ plan: 'owner' });
   return PLAN;
 }
 
@@ -44,30 +51,29 @@ export function usage() {
 }
 
 const FEATURE_COPY = {
-  checks: (n) => [`You've printed ${n} checks this month`, `The free plan includes ${PLAN.limits.checksPerMonth} checks a month. Pro prints unlimited checks.`],
-  accounts: () => ['Add more checking accounts with Pro', `The free plan includes ${PLAN.limits.checkingAccounts} checking account. Pro lets you run every business and bank account in one place.`],
-  designs: () => ['Save more custom designs with Pro', `The free plan includes ${PLAN.limits.customDesigns} custom or scanned check designs. Pro is unlimited.`],
-  ach: () => ['ACH payments are a Pro feature', 'Pay vendors and collect from customers bank to bank, with Nacha files, prenotes and fraud checks.'],
-  ai: () => ['You\'ve used this month\'s free AI questions', `The free plan includes ${PLAN.limits.aiQuestionsPerMonth} AI tax questions a month. Pro gives you unlimited answers.`],
-  aicat: () => ['AI auto-categorizing is a Pro feature', 'Pro sorts your transactions into Schedule C categories in one click.'],
+  checks: () => ['Evil Genius Mode', 'Turn on Evil Genius Mode to remove ads and unlock every Evil Genius feature.'],
+  accounts: () => FEATURE_COPY.checks(), designs: () => FEATURE_COPY.checks(), ach: () => FEATURE_COPY.checks(),
+  ai: () => ['You\'ve used this month\'s free AI questions', 'Evil Genius Mode gives you unlimited AI answers.'],
+  aicat: () => FEATURE_COPY.checks(),
 };
 
 // Returns true if the action is allowed; otherwise shows the upgrade prompt.
 export function allow(feature) {
-  if (FEATURE_TIER[feature] && hasTier(FEATURE_TIER[feature])) return true;
   if (isPro()) return true;
+  const need = FEATURE_TIER[feature];
+  if (need) { if (hasTier(need)) return true; upgradePrompt(feature); return false; }
   const L = PLAN.limits;
-  const ok = { checks: checksThisMonth() < L.checksPerMonth, accounts: checkingAccounts().length < L.checkingAccounts, designs: customDesigns() < L.customDesigns,
-    ach: false, ai: (PLAN.aiUsed || 0) < L.aiQuestionsPerMonth, aicat: false }[feature];
-  if (ok) return true;
+  const lim = { checks: [checksThisMonth(), L.checksPerMonth], accounts: [checkingAccounts().length, L.checkingAccounts], designs: [customDesigns(), L.customDesigns],
+    ai: [PLAN.aiUsed || 0, L.aiQuestionsPerMonth] }[feature];
+  if (!lim || lim[1] == null || lim[0] < lim[1]) return true;
   upgradePrompt(feature);
   return false;
 }
 export function upgradePrompt(feature) {
   const [title, text] = (FEATURE_COPY[feature] || FEATURE_COPY.ach)(checksThisMonth());
-  modal({ title, body: `<div class="stack"><p>${esc(text)}</p><div class="pro-mini">${ic('sparkles')}<div><strong>CheckForge Pro</strong><div class="small muted">No ads · unlimited checks, accounts and designs · ACH · unlimited AI tax help</div></div>
+  modal({ title, body: `<div class="stack"><p>${esc(text)}</p><div class="pro-mini">${ic('sparkles')}<div><strong>${PAID_NAME}</strong><div class="small muted">No ads · every Evil Genius feature · early access to new tools</div></div>
     <div class="pro-mini-price">${PLAN.prices.monthly.label}<small>/mo</small></div></div></div>`,
-    foot: '<button class="btn" data-close>Not now</button><button class="btn primary" id="upGo">See Pro plans</button>',
+    foot: '<button class="btn" data-close>Not now</button><button class="btn primary" id="upGo">See Evil Genius Mode</button>',
     onMount: (m, close) => { m.querySelector('#upGo').onclick = () => { close(); document.querySelectorAll('.modal-bg').forEach((x) => x.remove()); window.cfGo('pro'); }; } });
 }
 export function noteAiUsed(n) { if (typeof n === 'number') { PLAN.aiUsed = n; listeners.forEach((f) => f()); } }
@@ -107,7 +113,7 @@ export async function restorePurchases() {
   const NP = plugin('NativePurchases'); if (!NP) throw new Error('Restore works in the Android app.');
   const { purchases = [] } = await NP.getPurchases({ productType: 'subs' });
   const p = purchases.find((x) => x.purchaseToken && (x.productIdentifier || '').includes(PLAN.play?.productId || 'checkforge_pro')) || purchases.find((x) => x.purchaseToken);
-  if (!p) throw new Error('No CheckForge Pro subscription found on this Google account.');
+  if (!p) throw new Error('No Evil Genius Mode subscription found on this Google account.');
   await verifyPlay(p.purchaseToken, p.productIdentifier);
 }
 export async function ownerUnlock(code) {
@@ -122,6 +128,7 @@ export async function ownerOff() {
   applyPlan(j);
 }
 export async function manageSubscription() {
+  if (OWNER_EDITION) return;
   if (PLAN.source === 'owner') return ownerOff();
   if (PLAN.source === 'google') { const NP = plugin('NativePurchases'); if (NP && isNative()) return NP.manageSubscriptions(); window.open('https://play.google.com/store/account/subscriptions', '_blank', 'noopener'); return; }
   if (PLAN.source === 'stripe') { const r = await apiFetch('/api/billing/portal', { method: 'POST' }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Could not open billing.'); (window.top || window).location.href = j.url; return; }
@@ -144,7 +151,7 @@ async function initNativeAds() {
   } catch (e) { return null; }
 }
 async function syncNativeBanner() {
-  if (!isNative()) return;
+  if (!isNative() || OWNER_EDITION) return;
   const want = !isPro() && PLAN.loaded && AD_ROUTES.has(currentRoute);
   adsReady = adsReady || initNativeAds();
   const AdMob = await adsReady; if (!AdMob) return;
@@ -161,7 +168,7 @@ async function syncNativeBanner() {
 }
 function syncAds() { syncNativeBanner(); document.querySelectorAll('.ad-slot').forEach((el) => { if (isPro()) el.remove(); }); }
 let adsenseLoaded = false;
-// Web: an inline ad block at the bottom of the page. Uses Google AdSense once CF_ADS.adsenseClient is set; until then a CheckForge Pro promo fills the slot.
+// Web: an inline ad block at the bottom of the page. Uses Google AdSense once CF_ADS.adsenseClient is set; until then an Evil Genius Mode promo fills the slot.
 export function adSlot(route) {
   currentRoute = route; syncNativeBanner();
   if (isPro() || !PLAN.loaded || !AD_ROUTES.has(route) || isNative()) return '';
@@ -171,5 +178,5 @@ export function adSlot(route) {
     setTimeout(() => { try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch (e) {} }, 50);
     return `<aside class="ad-slot" aria-label="Advertisement"><div class="ad-label">Advertisement</div><ins class="adsbygoogle" style="display:block" data-ad-client="${esc(a.adsenseClient)}" data-ad-slot="${esc(a.adsenseSlot)}" data-ad-format="auto" data-full-width-responsive="true"></ins><button class="ad-remove" data-go-pro>Remove ads</button></aside>`;
   }
-  return `<aside class="ad-slot house" aria-label="Advertisement"><div class="ad-label">Ad</div><div class="ad-house">${ic('sparkles')}<div><strong>Go ad-free with CheckForge Pro</strong><div class="small">Unlimited checks, ACH payments and AI tax help. ${PLAN.prices.monthly.label}/month or ${PLAN.prices.yearly.label}/year.</div></div><button class="btn sm" data-go-pro>See Pro</button></div></aside>`;
+  return `<aside class="ad-slot house" aria-label="Advertisement"><div class="ad-label">Ad</div><div class="ad-house">${ic('sparkles')}<div><strong>Go ad-free with Evil Genius Mode</strong><div class="small">No ads plus every Evil Genius feature. ${PLAN.prices.monthly.label}/month or ${PLAN.prices.yearly.label}/year.</div></div><button class="btn sm" data-go-pro>See Evil Genius Mode</button></div></aside>`;
 }

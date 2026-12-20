@@ -3,15 +3,19 @@ apply plugin: 'com.android.application'
 def ksFile = rootProject.file(System.getenv("CF_KEYSTORE_PROPS") ?: "../../checkforge-keys/keystore.properties")
 def ks = new Properties(); if (ksFile.exists()) ks.load(new FileInputStream(ksFile))
 
+// Owner edition: ./gradlew -PownerEdition=true assembleRelease  (or scripts/build-owner.sh). Private build for the owner's phone.
+def ownerEdition = project.findProperty('ownerEdition') == 'true'
+
 android {
     namespace "com.checkforge.app"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.checkforge.app"
+        applicationId ownerEdition ? "com.checkforge.app.owner" : "com.checkforge.app"
+        manifestPlaceholders = [appLabel: ownerEdition ? "CheckForge Owner" : "CheckForge"]
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 6
-        versionName "1.0.5"
+        versionCode 7
+        versionName "1.0.6"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

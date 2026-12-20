@@ -216,8 +216,9 @@ class ChatIn(BaseModel):
 def ai_chat(body: ChatIn, req: Request):
     owner = visitor(req)
     pro = has_tier(owner, "pro")
-    if not pro and ai_used(owner) >= LIMITS["aiQuestionsPerMonth"]:
-        return JSONResponse({"error": f"You've used your {LIMITS['aiQuestionsPerMonth']} free AI questions this month. Upgrade to Pro for unlimited answers.", "upgrade": True}, status_code=402)
+    lim = LIMITS["aiQuestionsPerMonth"]
+    if not pro and lim is not None and ai_used(owner) >= lim:
+        return JSONResponse({"error": f"You've used your {lim} free AI questions this month. Turn on Evil Genius Mode for unlimited answers.", "upgrade": True}, status_code=402)
     msgs = [m for m in body.messages if m.get("role") in ("user", "assistant") and m.get("content")][-16:]
     if not msgs or msgs[0]["role"] != "user":
         return {"reply": "Ask me anything about your books or taxes."}
@@ -272,8 +273,14 @@ def ai_categorize(body: CatIn, req: Request):
 
 # ---------------------------------------------------------------- Free / Pro plans
 # Prices shown in the app. The real charge is whatever you set in Google Play Console and Stripe — keep them in sync.
-PRICES = {"monthly": {"amount": 9.99, "label": "$9.99"}, "yearly": {"amount": 79.99, "label": "$79.99"}}
-LIMITS = {"checkingAccounts": 1, "checksPerMonth": 20, "customDesigns": 3, "aiQuestionsPerMonth": 5}
+# Evil Genius Mode prices. Change them here or with the EVIL_PRICE_MONTHLY / EVIL_PRICE_YEARLY settings on Render,
+# and set the same prices on the checkforge_pro subscription in Play Console (and the Stripe prices for the website).
+_pm, _py = float(os.environ.get("EVIL_PRICE_MONTHLY", "9.99")), float(os.environ.get("EVIL_PRICE_YEARLY", "79.99"))
+PRICES = {"monthly": {"amount": _pm, "label": f"${_pm:.2f}"}, "yearly": {"amount": _py, "label": f"${_py:.2f}"}}
+# Everything in CheckForge is free. None means unlimited. The paid plan is "Evil Genius Mode" (internal tier id "pro",
+# so existing subscriptions and the Play product checkforge_pro keep working). It removes ads and unlocks Evil Genius features.
+LIMITS = {"checkingAccounts": None, "checksPerMonth": None, "customDesigns": None, "aiQuestionsPerMonth": None}
+TIER_NAMES = {"free": "Free", "pro": "Evil Genius Mode"}
 # Test mode lets you flip an account to Pro without paying. On by default only in preview (visitor) mode — never in production.
 BILLING_TEST = os.environ.get("BILLING_TEST_MODE", "1" if AUTH_MODE == "visitor" else "0") == "1"
 STRIPE_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
@@ -357,7 +364,7 @@ def get_plan(req: Request):
     return {"plan": p, "rank": tier_rank(p), "tiers": TIERS, "ownerAvailable": bool(OWNER_CODE),
             "source": r[1] if r and paid else None, "interval": r[2] if r and paid else None,
             "expiresAt": r[3] if r and paid else None, "willRenew": bool(r[4]) if r and paid else None,
-            "limits": LIMITS, "prices": PRICES, "aiUsed": ai_used(owner), "testMode": BILLING_TEST,
+            "limits": LIMITS, "prices": PRICES, "tierNames": TIER_NAMES, "aiUsed": ai_used(owner), "testMode": BILLING_TEST,
             "stripe": bool(STRIPE_KEY and STRIPE_PRICE["monthly"] and STRIPE_PRICE["yearly"]),
             "play": {"productId": PLAY_PRODUCT, "plans": {"monthly": "monthly", "yearly": "yearly"}, "accountId": account_hash(owner)}}
 
