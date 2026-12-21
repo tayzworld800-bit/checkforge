@@ -1,0 +1,73 @@
+#pragma once
+#include <stdint.h>
+
+#define CFP_MAGIC      "CFP1"
+#define CFP_VERSION    1
+
+// dir
+#define D_C2T 0
+#define D_T2C 1
+
+// flags
+#define F_CHAINED   0x01
+#define F_PROC_BYTE 0x02
+#define F_INJECTED  0x04
+#define F_MUTATED   0x08
+
+// host commands (USB CDC, binary)
+#define H_ARM      0x01   // enter ARMED
+#define H_DISARM   0x02
+#define H_MODE     0x03   // arg: mode id
+#define H_BYPASS   0x04   // open relay, PASS
+#define H_PING     0x05
+#define H_SETFLAGS 0x06   // arg: cap_header flags
+
+// modes
+#define M_PASS       0
+#define M_ASSAY      1
+#define M_MUTATE_AMT 2
+#define M_REPLAY_CVM 3
+#define M_FALLBACK   4
+#define M_GPO_DOWN   5
+
+// event types
+#define E_FRAME   0x10
+#define E_HEADER  0x11
+#define E_MARK    0x12
+#define E_FATAL   0x13
+#define E_STATE   0x14
+
+#define CAP_MAX_FRAME 261   // 255 + hdr + sw
+
+struct __attribute__((packed)) cap_header {
+    char     magic[4];
+    uint8_t  version;
+    uint8_t  flags;
+    uint32_t session_id;
+    uint64_t t_start_ns;
+    uint8_t  atr_len;  uint8_t atr[32];
+    uint8_t  reader_len; char reader_model[64];
+    uint8_t  aid_len;  uint8_t aid[16];
+    uint16_t frame_count;
+    uint32_t crc32;
+};
+
+struct __attribute__((packed)) cap_frame {
+    uint8_t  dir;
+    uint8_t  proto;
+    uint8_t  flags;
+    uint16_t nad_pcb;
+    uint32_t dt_us;
+    uint16_t len;
+    uint8_t  payload[CAP_MAX_FRAME];
+};
+
+static inline uint16_t crc16(const uint8_t *d, size_t n) {
+    uint16_t c = 0xFFFF;
+    for (size_t i = 0; i < n; i++) {
+        c ^= (uint16_t)d[i] << 8;
+        for (int b = 0; b < 8; b++)
+            c = (c & 0x8000) ? (c << 1) ^ 0x1021 : (c << 1);
+    }
+    return c;
+}
