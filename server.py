@@ -39,7 +39,8 @@ app = FastAPI()
 # ALLOWED_ORIGINS: comma-separated list in production, e.g. "https://checkforge.app,https://localhost,capacitor://localhost"
 ORIGINS = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
 app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["*"])
-client = Anthropic(default_headers={"anthropic-version": "2023-06-01"})
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+client = Anthropic(api_key=ANTHROPIC_API_KEY, default_headers={"anthropic-version": "2023-06-01"}) if ANTHROPIC_API_KEY else None
 # Set AI_MODEL / AI_FALLBACK_MODEL to current Anthropic model ids on your host (ANTHROPIC_API_KEY is read automatically).
 MODEL = os.environ.get("AI_MODEL", "claude-sonnet-5-5")
 FALLBACK_MODEL = os.environ.get("AI_FALLBACK_MODEL", "claude-opus-5-5")
@@ -223,7 +224,7 @@ def ai_chat(body: ChatIn, req: Request):
     if not msgs or msgs[0]["role"] != "user":
         return {"reply": "Ask me anything about your books or taxes."}
     snap = json.dumps(body.snapshot or {}, default=str)[:12000]
-    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+    if client is None:
         return JSONResponse({"error": "The AI assistant isn't set up yet. Add ANTHROPIC_API_KEY in your server settings."}, status_code=503)
     try:
         text = ""
@@ -254,6 +255,8 @@ class CatIn(BaseModel):
 def ai_categorize(body: CatIn, req: Request):
     if not has_tier(visitor(req), "pro"):
         return JSONResponse({"error": "AI auto-categorizing is a Pro feature.", "upgrade": True}, status_code=402)
+    if client is None:
+        return JSONResponse({"error": "AI categorization isn't set up yet. Add ANTHROPIC_API_KEY in your server settings."}, status_code=503)
     cats = "\n".join(f"{c['id']}: {c['name']} (Schedule C line {c.get('line') or 'n/a'})" for c in body.categories)
     txs = "\n".join(f"{t['id']} | {t.get('type')} | {t.get('party')} | ${t.get('amount')} | memo: {t.get('memo') or ''}" for t in body.transactions[:60])
     prompt = (f"Categorize each bookkeeping transaction for a US small business Schedule C. Categories:\n{cats}\n\nTransactions:\n{txs}\n\n"
