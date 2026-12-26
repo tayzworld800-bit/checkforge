@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: checkforge-live
+    name: checkforge
     runtime: docker
     plan: free               # testing: data resets when the server sleeps or redeploys
     healthCheckPath: /api/health
