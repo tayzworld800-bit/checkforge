@@ -53,6 +53,12 @@ export function tint(hex, amt) { // amt 0..1 toward white
   return '#' + f(r) + f(g) + f(b);
 }
 
+export function containRect(srcW, srcH, dstW, dstH) {
+  const scale = Math.min(dstW / srcW, dstH / srcH);
+  const w = srcW * scale, h = srcH * scale;
+  return { x: (dstW - w) / 2, y: (dstH - h) / 2, w, h };
+}
+
 // Apply logo colors to a template (ink = darkest, accent = most saturated)
 export function matchTemplateToPalette(tpl, pal) {
   if (!pal.length) return;

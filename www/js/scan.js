@@ -1,7 +1,7 @@
 import { S, emit, makeBusinessTemplate, makePersonalTemplate, FORMATS } from './state.js';
 import { esc, clone, readFileAsDataURL, loadImage } from './util.js';
 import { icons, ic, toast, opt } from './ui.js';
-import { autoCropBox, palette, matchTemplateToPalette } from './imagetools.js';
+import { autoCropBox, containRect, palette, matchTemplateToPalette } from './imagetools.js';
 import { header } from './app.js';
 import { allow } from './plan.js';
 import { openCheckCamera, cameraErrorToast } from './camera.js';
@@ -146,7 +146,9 @@ export function renderScan(v) {
     const f = FORMATS[st.format]; const outW = Math.min(2550, Math.round(f.w * 300)); const outH = Math.round(outW * f.h / f.w);
     out.width = outW; out.height = outH; const g = out.getContext('2d', { willReadFrequently: true });
     g.filter = `brightness(${100 + st.bright}%) contrast(${100 + st.contrast}%) ${st.gray ? 'grayscale(1)' : ''}`;
-    g.drawImage(r, cx, cy, cw, ch, 0, 0, outW, outH); g.filter = 'none';
+    const fit = containRect(cw, ch, outW, outH);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, outW, outH);
+    g.drawImage(r, cx, cy, cw, ch, fit.x, fit.y, fit.w, fit.h); g.filter = 'none';
     if (st.fade) { g.fillStyle = `rgba(255,255,255,${st.fade / 100})`; g.fillRect(0, 0, outW, outH); }
     if (st.maskMicr) {
       const bandH = outH * (0.625 / f.h);
